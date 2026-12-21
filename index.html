@@ -659,7 +659,7 @@ document.addEventListener("click", ev => {
     else openSheet("table", { team: b.dataset.team });
   }
   else if (b.id === "sheetClose") closeSheet();
-  else if (b.dataset.id) { fav = b.dataset.id; localStorage.setItem(LS.fav, fav); closeSheet(() => setView("team")); }
+  else if (b.dataset.id) { fav = b.dataset.id; localStorage.setItem(LS.fav, fav); closeSheet(() => setView("team", true)); }
   else if (b.dataset.v) setView(b.dataset.v);
   else if (b.dataset.r) document.getElementById(`r-${view}-${b.dataset.r}`)?.scrollIntoView({ behavior: RM.matches ? "instant" : "smooth", block: "start" });
 });
@@ -667,7 +667,8 @@ $("#scrim").onclick = closeSheet;
 $("#search").oninput = e => renderPicker(e.target.value);
 addEventListener("keydown", e => e.key === "Escape" && closeSheet());
 addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v !== view && VIEWS.includes(v)) { view = v; render(); } });
-function setView(v) { if (v === view && D) { window.scrollTo({ top: 0, behavior: "smooth" }); return; } view = v; localStorage.setItem(LS.view, v); history.replaceState(null, "", "#" + v); render(); }
+// tapping the current tab scrolls to top; `force` re-renders even when the view is unchanged (e.g. a new favorite)
+function setView(v, force = false) { if (v === view && D && !force) { window.scrollTo({ top: 0, behavior: "smooth" }); return; } view = v; localStorage.setItem(LS.view, v); history.replaceState(null, "", "#" + v); render(); }
 
 /* large title → inline title; tab bar minimizes while scrolling down */
 new IntersectionObserver(([e]) => root.classList.toggle("scrolled", !e.isIntersecting), { rootMargin: "-50px 0px 0px 0px" }).observe($("#titles"));
