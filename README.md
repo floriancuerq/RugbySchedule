@@ -11,6 +11,15 @@ Static, frontend-only web application that displays fixtures, results and offici
 | **Standings sheet** | Opened by activating any club (match row, next-fixture block, rank link) or the toolbar list button. Shows a summary card for the selected club (rank, points, P/W/D/L, bonus points, points for/against, difference) and the full league table with zone markers: semi-finals (1–2), playoffs (3–6), access match (n−1), relegation (n). |
 | **Team picker sheet** | Searchable list of all clubs grouped by league. Search is case- and diacritic-insensitive. |
 
+### Home Screen installation (iOS)
+
+The application can be installed with Safari's **Share → Add to Home Screen**. It then runs standalone (`apple-mobile-web-app-capable`, translucent status bar, safe-area insets). The Home Screen icon is the favorite club's badge:
+
+- **Icon selection**: `<link rel="apple-touch-icon" id="touchIcon">` defaults to `icons/default.png`. An inline `<head>` script replaces it with the stored favorite icon (`localStorage["rs.icon"]`) before any other script runs. The application updates it again whenever the favorite changes.
+- **Capture timing**: iOS reads the touch icon and the current URL once, at installation. A web page cannot update an installed icon. Changing the club afterwards requires removing and re-adding the app; the team picker shows this notice when running standalone.
+- **Start URL**: Home Screen web apps may start with storage separate from Safari's. The favorite is therefore mirrored in the URL (`?team=<teamId>`), which iOS uses as the start URL. On launch, the parameter seeds the favorite only when storage holds none.
+- **Install hint**: a dismissible hint card is shown in My Team on iOS Safari when not running standalone.
+
 Navigation state is reflected in the URL hash (`#team`, `#top14`, `#prod2`). Open sheets own a history entry, so the browser Back action dismisses them.
 
 All times are rendered in the client's time zone using `Intl.DateTimeFormat` with a 24-hour clock (`hourCycle: "h23"`).
@@ -34,6 +43,7 @@ index.html ──fetch──▶ data.json ──references──▶ badges/<team
 index.html                      Application (markup, styles, script)
 data.json                       Generated dataset (do not edit by hand)
 badges/                         Generated WebP club badges
+icons/                          Generated 180×180 PNG Home Screen icons
 scripts/update_data.py          Data pipeline (Python 3 standard library only)
 scripts/serve.py                Local development server
 Makefile                        Developer entry points
@@ -55,6 +65,7 @@ Processing steps:
 - **Rate limiting**: the free TheSportsDB key is limited to about 30 requests per minute per IP. Requests are spaced by 3 s. On HTTP 429 the pipeline honors the `Retry-After` header. Up to six attempts are made per request.
 - **Team matching**: LNR club names differ from TheSportsDB names (e.g. `LOU Rugby` → `Lyon OU`, `RC Toulon` → `RC Toulonnais`). Names and LNR URL slugs are normalized (NFD, diacritics removed, stop words such as `rugby`, `stade`, `rc` dropped). Pairs are scored by longest common token prefix (minimum 4 characters) and assigned greedily by descending score within each league. Unmatched rows are reported on stderr.
 - **Badge tone detection**: each badge is decoded by a minimal standard-library PNG decoder (8-bit, non-interlaced). Badges whose visible pixels are more than 90 % near-white (relative luminance > 0.85) are flagged `w`; more than 90 % near-black (< 0.15) are flagged `k`. The client inverts these in the color scheme where they would otherwise be invisible.
+- **Home Screen icons**: each original badge is decoded, area-averaged in premultiplied alpha to 72 % of the icon edge (130 px) and centered on an opaque 180 × 180 background. The background is white, or `#1c1c1e` for all-white badges. The result is encoded as RGB PNG with the standard library (`zlib`) and written to `icons/<teamId>-<hash>.png`. `icons/default.png` (rugby ball, 4 × 4 supersampled) is used before a favorite is set. Icons are regenerated only when the badge URL hash changes.
 - **Badge encoding**: each badge is encoded with `cwebp -q 80 -alpha_q 90 -m 6` at 96 px (list rows, ≤ 32 CSS px at 3×) and 192 px (summary and next-fixture blocks, ≤ 60 CSS px at 3×). File names embed the first 8 hex characters of the SHA-1 of the source URL, so files are content-addressed and safe to cache indefinitely. Stale files are deleted. If `cwebp` is unavailable, the step is skipped and the client falls back to the remote PNG.
 
 ### `data.json` schema
@@ -71,7 +82,8 @@ Processing steps:
       "b": "https://…/badge.png",     // remote badge URL (fallback)
       "l": "top14",                   // league key (regular season)
       "w": "badges/135339-41260b0e",  // optional: local WebP prefix, suffixed -96.webp / -192.webp
-      "tone": "w"                     // optional: "w" all-white or "k" all-black badge
+      "tone": "w",                    // optional: "w" all-white or "k" all-black badge
+      "i": "icons/135339-41260b0e.png" // optional: 180×180 apple-touch-icon
     }
   },
   "events": [{                        // sorted by kickoff time
@@ -117,7 +129,7 @@ Requirements: Python ≥ 3.9. Optional: `cwebp` for badge encoding (`brew instal
 make serve               # dev server on http://localhost:8000 (PORT=3000 to override)
 make data                # full refresh: fixtures, results, standings, badges (~3 min)
 make data SEASON=2026-2027
-make standings           # standings, badge tones and badges only (seconds)
+make standings           # standings, badge tones, badges and icons only (seconds; ~20 s on first icon render)
 ```
 
 `scripts/serve.py` serves the repository root with `Cache-Control: no-store`, opens the default browser (`--no-open` to disable) and prints a LAN URL for on-device testing. Real-device testing is recommended for glass and motion effects. Headless WebKit snapshots do not render `backdrop-filter` and may not advance CSS transitions.
@@ -126,7 +138,7 @@ The page must be served over HTTP; `file://` blocks the dataset request.
 
 ## Continuous data refresh
 
-`.github/workflows/update-data.yml` runs the full pipeline at 06:00 and 23:00 UTC and on manual dispatch, then commits `data.json` and `badges/` if they changed. The workflow requires **Settings → Actions → General → Workflow permissions: Read and write**.
+`.github/workflows/update-data.yml` runs the full pipeline at 06:00 and 23:00 UTC and on manual dispatch, then commits `data.json`, `badges/` and `icons/` if they changed. The workflow requires **Settings → Actions → General → Workflow permissions: Read and write**.
 
 ## Deployment
 

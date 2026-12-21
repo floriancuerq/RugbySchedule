@@ -7,7 +7,7 @@ Sources:
 
 Usage:
     python3 scripts/update_data.py [SEASON]          full refresh, e.g. 2026-2027 (~3 min)
-    python3 scripts/update_data.py --standings-only  standings, badge tones and badges only
+    python3 scripts/update_data.py --standings-only  standings, badge tones, badges and icons only
 
 Requirements: Python 3 standard library. Badge encoding requires `cwebp`
 (libwebp); without it, badges are not encoded and the client uses remote PNGs.
@@ -282,6 +282,136 @@ def add_local_badges(out):
     print(f"  badges: {len(keep)} WebP files ({made} newly encoded), {total / 1024:.0f} KiB total")
 
 
+# ---------------------------------------------------------------- iOS home-screen icons
+ICON_DIR = ROOT / "icons"
+ICON_SIZE = 180          # apple-touch-icon size for iPhone @3x
+ICON_CONTENT = 0.72      # badge edge relative to the icon edge (safe area inside iOS mask)
+ICON_BG_LIGHT = (255, 255, 255)
+ICON_BG_DARK = (28, 28, 30)   # used for all-white badges (tone "w")
+
+
+def png_encode_rgb(w, h, rgb):
+    """Encode an RGB bytearray (row-major, 3 bytes/pixel) as an 8-bit PNG."""
+    def chunk(typ, data):
+        return struct.pack(">I", len(data)) + typ + data + struct.pack(">I", zlib.crc32(typ + data) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + bytes(rgb[y * w * 3:(y + 1) * w * 3]) for y in range(h))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def _area_weights(src, dst):
+    """For each destination index, the (source index, weight) pairs of an area-average resample."""
+    scale, out = src / dst, []
+    for i in range(dst):
+        a, b, ws = i * scale, (i + 1) * scale, []
+        for j in range(int(a), min(src, int(b) + 1)):
+            cov = min(b, j + 1) - max(a, j)
+            if cov > 0:
+                ws.append((j, cov / scale))
+        out.append(ws)
+    return out
+
+
+def resample_premultiplied(px, w, h, dw, dh):
+    """Area-average resample of RGBA pixels in premultiplied space -> list of (r, g, b, a) floats 0..1."""
+    pre = [(r * a / 65025, g * a / 65025, b * a / 65025, a / 255) for r, g, b, a in px]
+    wx, wy = _area_weights(w, dw), _area_weights(h, dh)
+    rows = []
+    for y in range(h):  # horizontal pass
+        line = pre[y * w:(y + 1) * w]
+        rows.append([tuple(sum(line[j][c] * k for j, k in ws) for c in range(4)) for ws in wx])
+    out = []
+    for ws in wy:  # vertical pass
+        for x in range(dw):
+            out.append(tuple(sum(rows[j][x][c] * k for j, k in ws) for c in range(4)))
+    return out
+
+
+def render_icon(px, w, h, bg):
+    """Composite a badge (RGBA pixels) centered on an opaque square background."""
+    n = round(ICON_SIZE * ICON_CONTENT)
+    badge = resample_premultiplied(px, w, h, n, n)
+    off = (ICON_SIZE - n) // 2
+    rgb = bytearray(bytes(bg) * ICON_SIZE * ICON_SIZE)
+    for y in range(n):
+        for x in range(n):
+            r, g, b, a = badge[y * n + x]
+            if a <= 0:
+                continue
+            i = ((y + off) * ICON_SIZE + x + off) * 3
+            rgb[i:i + 3] = bytes(min(255, round((c + bc / 255 * (1 - a)) * 255)) for c, bc in zip((r, g, b), bg))
+    return png_encode_rgb(ICON_SIZE, ICON_SIZE, rgb)
+
+
+def render_default_icon():
+    """Generic icon (rugby ball) used before a favorite club is chosen. 4x4 supersampled."""
+    import math
+    S, ss, bg = ICON_SIZE, 4, (242, 242, 247)
+    ball, seam = (181, 84, 28), (255, 255, 255)
+    cx = cy = S / 2
+    rx, ry, ang = S * 0.40, S * 0.25, math.radians(-45)
+    ca, sa = math.cos(ang), math.sin(ang)
+    rgb = bytearray()
+    for y in range(S):
+        for x in range(S):
+            acc = [0, 0, 0]
+            for sy in range(ss):
+                for sx in range(ss):
+                    px_, py_ = x + (sx + .5) / ss - cx, y + (sy + .5) / ss - cy
+                    u, v = px_ * ca + py_ * sa, -px_ * sa + py_ * ca   # rotate into ball frame
+                    col = bg
+                    if (u / rx) ** 2 + (v / ry) ** 2 <= 1:
+                        col = ball
+                        on_seam = abs(v) < S * 0.012 and abs(u) < rx * 0.5
+                        on_stitch = any(abs(u - k) < S * 0.011 for k in (-rx * .3, -rx * .1, rx * .1, rx * .3)) and abs(v) < ry * 0.22
+                        if on_seam or on_stitch:
+                            col = seam
+                    for c in range(3):
+                        acc[c] += col[c]
+            rgb += bytes(round(a / (ss * ss)) for a in acc)
+    return png_encode_rgb(S, S, rgb)
+
+
+def add_home_icons(out):
+    """Write icons/<team>-<hash>.png (180x180, opaque) per club, plus icons/default.png.
+
+    The client points <link rel="apple-touch-icon"> at the favorite club's icon, which
+    iOS captures when the page is added to the Home Screen. File names share the badge
+    hash, so an icon is regenerated only when the source badge URL changes.
+    """
+    ICON_DIR.mkdir(exist_ok=True)
+    default = ICON_DIR / "default.png"
+    if not default.exists():
+        default.write_bytes(render_default_icon())
+    keep, made = {default.name}, 0
+    for tid, t in out["teams"].items():
+        t.pop("i", None)
+        if not t.get("b"):
+            continue
+        name = f"{tid}-{hashlib.sha1(t['b'].encode()).hexdigest()[:8]}.png"
+        f = ICON_DIR / name
+        if not f.exists():
+            try:
+                req = urllib.request.Request(t["b"], headers={"User-Agent": "rugby-schedule/1.0"})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    data = r.read()
+                w, h = struct.unpack(">II", data[16:24])
+                px = png_pixels(data)
+                if len(px) != w * h:
+                    raise ValueError("unsupported PNG encoding")
+                f.write_bytes(render_icon(px, w, h, ICON_BG_DARK if t.get("tone") == "w" else ICON_BG_LIGHT))
+                made += 1
+            except Exception as e:
+                print(f"  icon {t['n']}: {e} - skipped", file=sys.stderr)
+                continue
+        t["i"] = f"icons/{name}"
+        keep.add(name)
+    for f in ICON_DIR.glob("*.png"):
+        if f.name not in keep:
+            f.unlink()
+    print(f"  icons: {len(keep)} home-screen icons ({made} newly rendered)")
+
+
 def write(out):
     dest = Path(__file__).resolve().parent.parent / "data.json"
     dest.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -295,7 +425,8 @@ def main():
         add_standings(out)
         add_badge_tones(out)
         add_local_badges(out)
-        print(f"wrote {write(out)} — standings + badges")
+        add_home_icons(out)
+        print(f"wrote {write(out)} — standings, badges, icons")
         return
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     season = args[0] if args else current_season()
@@ -322,6 +453,7 @@ def main():
     add_standings(out)
     add_badge_tones(out)
     add_local_badges(out)
+    add_home_icons(out)
     dest = write(out)
     print(f"wrote {dest} — {len(out['events'])} events, {len(out['teams'])} teams")
 

@@ -8,6 +8,10 @@
 <meta name="color-scheme" content="light dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rugby">
+<link rel="apple-touch-icon" id="touchIcon" href="icons/default.png">
+<script>/* Home Screen icon = favorite club badge (iOS reads apple-touch-icon at "Add to Home Screen") */
+try { var i = localStorage.getItem("rs.icon"); if (i) document.getElementById("touchIcon").href = i; } catch (e) {}</script>
 <title>Rugby Schedule — Top 14 & Pro D2</title>
 <link rel="preload" href="data.json" as="fetch" type="application/json" crossorigin>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><ellipse cx='16' cy='16' rx='14' ry='9' transform='rotate(-45 16 16)' fill='%23b5541c'/><path d='M10.5 21.5l11-11M14 15l3 3M16 13l3 3M12 17l3 3' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'/></svg>">
@@ -260,6 +264,10 @@ button.team:active,.side:active,.rankchip:active{opacity:.55}
 .srow.sel{background:color-mix(in srgb,var(--accent) 14%,transparent)}
 .srow.sel .nm{font-weight:700}
 .srow:not(.head):active{background:var(--fill)}
+.hint{display:flex;gap:12px;align-items:flex-start;padding:14px 8px 14px 16px;margin-bottom:22px}
+.hint>svg.i{width:26px;height:26px;color:var(--accent);margin-top:2px}
+.hint p{flex:1;line-height:1.45}
+.hint .circle{flex:none;width:44px;height:44px;background:none;color:var(--label2)}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;padding:12px 4px 0}
 @media (max-width:480px){.srow{grid-template-columns:2rem 26px 1fr 1.7rem 2.7rem 2.4rem}.srow .wdl{display:none}}
 
@@ -307,6 +315,7 @@ button.team:active,.side:active,.rankchip:active{opacity:.55}
   <symbol id="i-tv" viewBox="0 0 24 24"><path d="M3 5h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm4 15h10v1.5H7z"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3l9 8h-2.5v9h-5v-6h-3v6h-5v-9H3z"/></symbol>
   <symbol id="i-ball" viewBox="0 0 24 24"><path d="M20.1 3.9c-3.4-.9-8.6.4-12.1 3.9S3 16.5 3.9 20.1c3.4.9 8.6-.4 12.1-3.9s5-8.7 4.1-12.3zM8.6 16.7l-1.3-1.3 1.6-1.6-1-1 1.1-1.1 1 1 1-1-1-1 1.1-1.1 1 1 1-1-1-1 1.1-1.1 1 1 1.6-1.6 1.3 1.3-1.6 1.6 1 1-1.1 1.1-1-1-1 1 1 1-1.1 1.1-1-1-1 1 1 1-1.1 1.1-1-1z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 2.5l4.2 4.2-1.4 1.4-1.8-1.8V15h-2V6.3L9.2 8.1 7.8 6.7zM5 10h4v2H7v8h10v-8h-2v-2h4v12H5z"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 4.5h2.5v2.5H3zm5 .25h13v2H8zM3 10.75h2.5v2.5H3zm5 .25h13v2H8zM3 17h2.5v2.5H3zm5 .25h13v2H8z"/></symbol>
   <symbol id="i-plane" viewBox="0 0 24 24"><path d="M21 15.5v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V8.5l-8 5v2l8-2.5V18l-2 1.5V21l3.5-1 3.5 1v-1.5L13 18v-5z"/></symbol>
 </svg>
@@ -360,6 +369,8 @@ const $ = s => document.querySelector(s);
 const app = $("#app"), root = document.documentElement;
 
 let quietUntil = 0; // ignore programmatic scroll jumps when minimizing the tab bar
+const urlTeam = new URLSearchParams(location.search).get("team");
+if (urlTeam && !localStorage.getItem(LS.fav)) localStorage.setItem(LS.fav, urlTeam);
 let D, byId = new Map(), fav = localStorage.getItem(LS.fav), view = localStorage.getItem(LS.view) || (fav ? "team" : "top14");
 if (VIEWS.includes(location.hash.slice(1))) view = location.hash.slice(1);
 
@@ -450,7 +461,7 @@ function renderTeam() {
 
   const upcoming = games.filter(e => state(e) !== "done");
   const w = past.filter(e => resultFor(e, fav) === "W").length, l = past.filter(e => resultFor(e, fav) === "L").length;
-  app.innerHTML = hero
+  app.innerHTML = hero + installHint(t)
     + (upcoming.length ? section("Upcoming", `${upcoming.length} matches`, upcoming.map(e => matchRow(e, fav)).join("")) : "")
     + (past.length ? section("Results", `${w}W · ${past.length - w - l}D · ${l}L`, past.slice().reverse().map(e => matchRow(e, fav)).join("")) : "");
   tick();
@@ -613,6 +624,7 @@ function openSheet(mode = "pick", arg) {
     tableLeague = null;
     $("#sheetTitle").textContent = "Choose Your Team";
     renderPicker(); $("#search").value = ""; $("#picker").scrollTop = 0;
+    if (STANDALONE) $("#picker").insertAdjacentHTML("afterbegin", `<p class="t-foot l2" style="padding:12px 4px 0;line-height:1.45">The Home Screen icon was set when the app was added. To show a different club's badge, choose the club, then remove the app and add it again from Safari.</p>`);
   }
   if (was) return;
   history.pushState({ sheet: 1 }, ""); // so Back closes the sheet instead of leaving the site
@@ -659,7 +671,8 @@ document.addEventListener("click", ev => {
     else openSheet("table", { team: b.dataset.team });
   }
   else if (b.id === "sheetClose") closeSheet();
-  else if (b.dataset.id) { fav = b.dataset.id; localStorage.setItem(LS.fav, fav); closeSheet(() => setView("team", true)); }
+  else if (b.dataset.id) { fav = b.dataset.id; localStorage.setItem(LS.fav, fav); syncInstall(); closeSheet(() => { syncInstall(); setView("team", true); }); } // re-sync after Back pops the sheet entry
+  else if (b.hasAttribute("data-dismiss-hint")) { localStorage.setItem("rs.hint", "done"); $("#hint")?.remove(); }
   else if (b.dataset.v) setView(b.dataset.v);
   else if (b.dataset.r) document.getElementById(`r-${view}-${b.dataset.r}`)?.scrollIntoView({ behavior: RM.matches ? "instant" : "smooth", block: "start" });
 });
@@ -685,8 +698,29 @@ addEventListener("scroll", () => {
 }, { passive: true });
 
 /* ---------------- data ---------------- */
+/* ---------------- Home Screen install (iOS) ---------------- */
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const STANDALONE = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+// Keep apple-touch-icon and the URL (?team=) in sync with the favorite: iOS captures both at "Add to Home Screen".
+function syncInstall() {
+  const t = fav && D?.teams[fav];
+  const icon = t?.i || "icons/default.png";
+  $("#touchIcon").href = icon;
+  if (t?.i) localStorage.setItem("rs.icon", t.i); else localStorage.removeItem("rs.icon");
+  const u = new URL(location.href);
+  if (t) u.searchParams.set("team", fav); else u.searchParams.delete("team");
+  if (u.href !== location.href) history.replaceState(history.state, "", u);
+}
+function installHint(t) {
+  if (!IOS || STANDALONE || localStorage.getItem("rs.hint") === "done") return "";
+  return `<section class="card hint" id="hint" aria-label="Add to Home Screen">${icon("share")}
+    <p class="t-sub">Add this app to your Home Screen: tap <b>Share</b>, then <b>Add to Home Screen</b>. The icon will be the ${esc(t.n)} badge.</p>
+    <button class="circle press" data-dismiss-hint aria-label="Dismiss">${icon("x")}</button></section>`;
+}
+
 function ingest(d) {
   D = d; byId = new Map(D.events.map(e => [e.id, e]));
+  syncInstall();
   $("#upd").textContent = "Updated " + new Date(D.updated * 1000).toLocaleString(loc, { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" });
 }
 
