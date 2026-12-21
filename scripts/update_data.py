@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Fetch the full Top 14 + Pro D2 season into data.json.
+"""Build data.json for the Top 14 / Pro D2 schedule site.
 
-Fixtures/results come from TheSportsDB; official standings come from the LNR
-websites (top14.lnr.fr / prod2.lnr.fr), parsed from their server-rendered table.
+Sources:
+    TheSportsDB v1 API (free key)   fixtures, results, venues, broadcasters, badge URLs
+    LNR websites (server-rendered)  official standings (top14.lnr.fr, prod2.lnr.fr)
 
-Stdlib only. Run:
-    python3 scripts/update_data.py [season]        # e.g. 2026-2027 (full refresh, ~3 min)
-    python3 scripts/update_data.py --standings-only  # only refresh standings + badges (fast)
-Badges are re-encoded to WebP in badges/ (needs cwebp: brew install webp / apt install webp).
-The free TheSportsDB key is rate limited (~30 req/min), so requests are spaced out.
+Usage:
+    python3 scripts/update_data.py [SEASON]          full refresh, e.g. 2026-2027 (~3 min)
+    python3 scripts/update_data.py --standings-only  standings, badge tones and badges only
+
+Requirements: Python 3 standard library. Badge encoding requires `cwebp`
+(libwebp); without it, badges are not encoded and the client uses remote PNGs.
+
+TheSportsDB rate-limits the free key to ~30 requests/min per IP; requests are
+spaced by DELAY seconds and HTTP 429 responses honor the Retry-After header.
 """
 import hashlib
 import html

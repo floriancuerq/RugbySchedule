@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Local dev server for the site (stdlib only).
+"""Development HTTP server for the site (Python 3 standard library only).
 
-    python3 scripts/serve.py            # http://localhost:8000
-    python3 scripts/serve.py 3000       # custom port
-    python3 scripts/serve.py --no-open  # don't open the browser
+Usage:
+    python3 scripts/serve.py [PORT] [--no-open]   default port 8000
 
-Serves the project root with caching disabled, so a reload always shows your
-latest edits. Also prints a LAN URL so you can test on your phone (same Wi-Fi).
+Serves the repository root with `Cache-Control: no-store` so every reload
+reflects local changes, opens the default browser unless --no-open is given,
+and prints a LAN URL for on-device testing. Only non-2xx/3xx requests are logged.
 """
 import functools
 import http.server

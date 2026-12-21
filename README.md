@@ -1,32 +1,145 @@
 # Rugby Schedule — Top 14 & Pro D2
 
-A frontend-only, no-build page that shows Top 14 and Pro D2 fixtures and results, with a "liquid glass" UI.
+Static, frontend-only web application that displays fixtures, results and official standings for the French Top 14 and Pro D2 championships. There is no build step and no runtime dependency: one HTML document with inlined CSS and JavaScript, one JSON dataset and a set of pre-encoded WebP images.
 
-- **My team**: pick any Top 14 / Pro D2 club as your favorite (saved in `localStorage`). You get its next match with a countdown, venue, TV, last-5 form, the upcoming fixtures and the results.
-- **Top 14 / Pro D2**: the full season by round. The page opens on the current round, and your team's matches are highlighted.
-- **Standings**: tap any team (or the list button at top-left) to open its league table. You get the team's rank, points, W/D/L, bonus points and points for/against, plus zone markers (semi-finals, playoffs, access match, relegation).
+## Features
 
-## Why it loads fast
-- One HTML file with inline CSS/JS. No framework, no web fonts, no build.
-- The whole season is in one static `data.json` (~15 KB gzipped), preloaded in `<head>`.
-- Club badges are self-hosted WebP (96px for lists, 192px for large badges, ~4 KB each), lazily loaded, with no third-party image host. Rounds off-screen use `content-visibility:auto`.
-- After first paint, the page refreshes in the background only the rounds being played right now, straight from the API, so live scores stay up to date.
+| View | Description |
+|---|---|
+| **My Team** | Favorite club (persisted in `localStorage`). Shows the next fixture with a kickoff countdown, venue, broadcaster and home/away flag; last five results; current rank and points; upcoming fixtures; results with W/D/L outcome. |
+| **Top 14 / Pro D2** | Full season grouped by round. On load the view scrolls to the current round, defined as the first round with an unfinished match no older than three days. Fixtures involving the favorite club are highlighted. A sticky round picker tracks the round in view (`IntersectionObserver`). |
+| **Standings sheet** | Opened by activating any club (match row, next-fixture block, rank link) or the toolbar list button. Shows a summary card for the selected club (rank, points, P/W/D/L, bonus points, points for/against, difference) and the full league table with zone markers: semi-finals (1–2), playoffs (3–6), access match (n−1), relegation (n). |
+| **Team picker sheet** | Searchable list of all clubs grouped by league. Search is case- and diacritic-insensitive. |
 
-## Run locally
-```sh
-make serve                    # or: python3 scripts/serve.py
+Navigation state is reflected in the URL hash (`#team`, `#top14`, `#prod2`). Open sheets own a history entry, so the browser Back action dismisses them.
+
+All times are rendered in the client's time zone using `Intl.DateTimeFormat` with a 24-hour clock (`hourCycle: "h23"`).
+
+## Architecture
+
 ```
-This opens http://localhost:8000 with caching disabled, so a reload always picks up your edits. It also prints a URL for your phone on the same Wi-Fi, handy for checking the glass effect on iOS Safari. Use `make serve PORT=3000` for another port, and `make data` to refresh the fixtures.
-
-## Refresh data
-```sh
-make data          # full refresh: fixtures + results + standings (~3 min, API rate limit)
-make standings     # standings only (~2 s)
+index.html ──fetch──▶ data.json ──references──▶ badges/<team>-<hash>-{96,192}.webp
+     │
+     └── background refresh (every 120 s, visible tab only)
+             └──▶ TheSportsDB eventsround.php (rounds in progress only)
 ```
-- Fixtures and results come from TheSportsDB.
-- Official standings are read from the LNR sites (top14.lnr.fr / prod2.lnr.fr); their club names are matched to TheSportsDB teams automatically.
-- Badges are re-encoded to WebP into `badges/` (needs `cwebp`: `brew install webp`, or `apt install webp` in CI). File names include a hash of the source URL, so they can be cached forever. Without `cwebp`, the page falls back to the remote PNGs.
-- Logos that are all white or all black are detected at build time, so the page can show a variant that's readable in light and dark mode.
-The free API is rate limited, so a full run takes about 2–3 minutes. On GitHub, `.github/workflows/update-data.yml` runs it twice a day and commits `data.json`. Deploy the folder as is to GitHub Pages, Netlify, Cloudflare Pages, or similar.
 
-Data: [TheSportsDB](https://www.thesportsdb.com) (free public key).
+1. **First paint**: `index.html` renders the shell immediately; `data.json` is requested in parallel via `<link rel="preload">`.
+2. **Hydration**: once the dataset is parsed, the active view is rendered client-side from template literals.
+3. **Live refresh**: after first render (`requestIdleCallback`), the client re-fetches only the rounds that contain matches between −4 days and +2 days of the current time and not yet final, at most four requests. Scores, status and kickoff time are merged into the in-memory dataset. Standings are not refreshed client-side (see [Limitations](#limitations)).
+
+### Repository layout
+
+```
+index.html                      Application (markup, styles, script)
+data.json                       Generated dataset (do not edit by hand)
+badges/                         Generated WebP club badges
+scripts/update_data.py          Data pipeline (Python 3 standard library only)
+scripts/serve.py                Local development server
+Makefile                        Developer entry points
+.github/workflows/update-data.yml  Scheduled data refresh
+```
+
+## Data pipeline
+
+`scripts/update_data.py` aggregates three sources into `data.json`:
+
+| Source | Content | Access |
+|---|---|---|
+| [TheSportsDB](https://www.thesportsdb.com) v1 API, free key `123` | Fixtures, results, venues, broadcasters, club names and badge URLs | `eventsround.php` per league and round. Rounds 1–30, then playoff codes 125 (playoffs), 150 (semi-finals), 160 (access match), 200 (final). |
+| LNR websites (`top14.lnr.fr/classement`, `prod2.lnr.fr/classement`) | Official standings | Server-rendered HTML table, parsed at build time. |
+| TheSportsDB badge CDN | Club badges | Original PNG (512 px), re-encoded locally to WebP. |
+
+Processing steps:
+
+- **Rate limiting**: the free TheSportsDB key is limited to about 30 requests per minute per IP. Requests are spaced by 3 s. On HTTP 429 the pipeline honors the `Retry-After` header. Up to six attempts are made per request.
+- **Team matching**: LNR club names differ from TheSportsDB names (e.g. `LOU Rugby` → `Lyon OU`, `RC Toulon` → `RC Toulonnais`). Names and LNR URL slugs are normalized (NFD, diacritics removed, stop words such as `rugby`, `stade`, `rc` dropped). Pairs are scored by longest common token prefix (minimum 4 characters) and assigned greedily by descending score within each league. Unmatched rows are reported on stderr.
+- **Badge tone detection**: each badge is decoded by a minimal standard-library PNG decoder (8-bit, non-interlaced). Badges whose visible pixels are more than 90 % near-white (relative luminance > 0.85) are flagged `w`; more than 90 % near-black (< 0.15) are flagged `k`. The client inverts these in the color scheme where they would otherwise be invisible.
+- **Badge encoding**: each badge is encoded with `cwebp -q 80 -alpha_q 90 -m 6` at 96 px (list rows, ≤ 32 CSS px at 3×) and 192 px (summary and next-fixture blocks, ≤ 60 CSS px at 3×). File names embed the first 8 hex characters of the SHA-1 of the source URL, so files are content-addressed and safe to cache indefinitely. Stale files are deleted. If `cwebp` is unavailable, the step is skipped and the client falls back to the remote PNG.
+
+### `data.json` schema
+
+```jsonc
+{
+  "season": "2026-2027",
+  "updated": 1766300000,              // Unix time of the full refresh
+  "standingsUpdated": 1766300000,     // Unix time of the last standings refresh
+  "leagues": { "top14": { "id": "4430", "name": "Top 14" }, "prod2": { "id": "5172", "name": "Pro D2" } },
+  "teams": {
+    "<teamId>": {
+      "n": "Stade Toulousain",        // display name
+      "b": "https://…/badge.png",     // remote badge URL (fallback)
+      "l": "top14",                   // league key (regular season)
+      "w": "badges/135339-41260b0e",  // optional: local WebP prefix, suffixed -96.webp / -192.webp
+      "tone": "w"                     // optional: "w" all-white or "k" all-black badge
+    }
+  },
+  "events": [{                        // sorted by kickoff time
+    "id": "…", "l": "top14", "r": 13, // league key, round (125/150/160/200 = playoff codes)
+    "t": "2026-12-27T20:05:00",       // kickoff, UTC (no offset in source)
+    "h": "<teamId>", "a": "<teamId>", // home, away
+    "hs": null, "as": null,           // scores, null until played
+    "st": "NS",                       // TheSportsDB status (NS, 1H, HT, 2H, FT, …)
+    "v": "Stade Ernest-Wallon", "tv": ""
+  }],
+  "standings": {
+    "top14": [{ "id": "<teamId>", "rank": 1, "pts": 42, "p": 12, "w": 9, "d": 0, "l": 3, "bp": 6, "pf": 458, "pa": 307 }]
+  }
+}
+```
+
+The file is about 68 KB uncompressed and 9 KB gzip-compressed.
+
+## Design
+
+The UI follows Apple's [Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines) and the [Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/liquid-glass) material guidance:
+
+- **Layering**: Liquid Glass (`backdrop-filter` blur and saturation, specular rim) is restricted to the functional layer: floating tab bar, toolbar buttons, round picker and sheets. Content uses opaque grouped surfaces (iOS `secondarySystemGroupedBackground` equivalents).
+- **Navigation**: floating tab bar with icon and label. It minimizes on downward scroll using transform and opacity only. Large title collapses into an inline title. Scroll-edge blur under the top and bottom bars.
+- **Sheets**: inset sheet with grabber, leading close button and swipe-to-dismiss (pointer events; threshold 140 px or 0.6 px/ms).
+- **Color**: iOS system color tokens for light and dark schemes (`prefers-color-scheme`). Text pairs were measured against WCAG 2.x and adjusted where the system values fail 4.5:1. For example, secondary label opacity is raised from 0.60 to 0.78 in light mode, and the light-mode accent is `#0062cc` instead of `#007aff`. Outcomes are encoded by letter (W/D/L) as well as color. Standings zones use divider lines as well as color.
+- **Typography**: system font stack. Root size is `-apple-system-body` on WebKit, so text follows the iOS Dynamic Type setting. All sizes are in `rem`; minimum rendered size is 12 px.
+- **Interaction**: minimum hit target 44 × 44 px, visible `:focus-visible` outline, `inert` on background content while a sheet is open, focus restored on dismissal.
+- **User preferences**: `prefers-reduced-motion`, `prefers-reduced-transparency` (glass replaced by opaque surfaces) and `prefers-contrast: more` are honored.
+
+## Performance
+
+- **Single document**: one HTML document (≈ 47 KB, ≈ 15 KB gzip), no framework, no web fonts, no third-party requests on initial load.
+- **Preloading**: dataset preloaded in parallel with HTML parsing.
+- **Images**: self-hosted WebP badges, ≈ 3.2 KB average at 96 px. Compared with the TheSportsDB PNG thumbnails: −70 % at list size (315 KB → 96 KB for all 30 clubs), −76 % at large size (907 KB → 219 KB). All `<img>` elements declare intrinsic dimensions and use `loading="lazy"` / `decoding="async"`.
+- **Rendering**: round sections use `content-visibility: auto` with `contain-intrinsic-size`. `backdrop-filter` is limited to a handful of fixed elements. Scroll handling is passive and `requestAnimationFrame`-throttled.
+
+## Development
+
+Requirements: Python ≥ 3.9. Optional: `cwebp` for badge encoding (`brew install webp` on macOS, `apt install webp` on Debian/Ubuntu).
+
+```sh
+make serve               # dev server on http://localhost:8000 (PORT=3000 to override)
+make data                # full refresh: fixtures, results, standings, badges (~3 min)
+make data SEASON=2026-2027
+make standings           # standings, badge tones and badges only (seconds)
+```
+
+`scripts/serve.py` serves the repository root with `Cache-Control: no-store`, opens the default browser (`--no-open` to disable) and prints a LAN URL for on-device testing. Real-device testing is recommended for glass and motion effects. Headless WebKit snapshots do not render `backdrop-filter` and may not advance CSS transitions.
+
+The page must be served over HTTP; `file://` blocks the dataset request.
+
+## Continuous data refresh
+
+`.github/workflows/update-data.yml` runs the full pipeline at 06:00 and 23:00 UTC and on manual dispatch, then commits `data.json` and `badges/` if they changed. The workflow requires **Settings → Actions → General → Workflow permissions: Read and write**.
+
+## Deployment
+
+The repository root is the deployable artifact. All asset paths are relative, so it can be served from a sub-path such as GitHub Pages project sites (`https://<user>.github.io/RugbySchedule/`), Netlify or Cloudflare Pages. Badge files are content-addressed and may be served with a long-lived `Cache-Control: immutable`. `index.html` and `data.json` should be revalidated.
+
+## Limitations
+
+- **Standings timing**: standings are refreshed only by the pipeline (twice daily in CI), not live. LNR pages do not send CORS headers and cannot be read client-side.
+- **Badge images**: they cannot be analyzed client-side either, because the badge CDN does not send CORS headers. Tone detection therefore runs at build time.
+- **Kickoff times**: TheSportsDB timestamps carry no offset and are interpreted as UTC.
+- **Standings zones**: zone boundaries assume the current competition format (2 direct semi-finalists, 4 playoff places, one access-match place, one relegation place).
+- **Playoff fixtures**: these appear only once TheSportsDB publishes them.
+
+## Credits
+
+Fixtures and results: [TheSportsDB](https://www.thesportsdb.com). Standings: [Ligue Nationale de Rugby](https://www.lnr.fr). Club names and badges are the property of their respective owners.
