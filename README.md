@@ -18,6 +18,7 @@ The application can be installed with Safari's **Share → Add to Home Screen**.
 - **Icon selection**: `<link rel="apple-touch-icon" id="touchIcon">` defaults to `icons/default.png`. An inline `<head>` script replaces it with the stored favorite icon (`localStorage["rs.icon"]`) before any other script runs. The application updates it again whenever the favorite changes.
 - **Capture timing**: iOS reads the touch icon and the current URL once, at installation. A web page cannot update an installed icon. Changing the club afterwards requires removing and re-adding the app; the team picker shows this notice when running standalone.
 - **Start URL**: Home Screen web apps may start with storage separate from Safari's. The favorite is therefore mirrored in the URL (`?team=<teamId>`), which iOS uses as the start URL. On launch, the parameter seeds the favorite only when storage holds none.
+- **Ownership**: the Favorite club module (`createFavorite` in `index.html`) owns the favorite and all of its mirrors: `localStorage["rs.fav"]`, `localStorage["rs.icon"]`, `?team=` and the touch icon. Its interface is `.id`, `.set(id)` and `.sync(teams)`. Mirrors are re-applied on `popstate`, because dismissing a sheet with Back restores a history entry recorded before the selection.
 - **Install hint**: a dismissible hint card is shown in My Team on iOS Safari when not running standalone.
 
 Navigation state is reflected in the URL hash (`#team`, `#top14`, `#prod2`). Open sheets own a history entry, so the browser Back action dismisses them.
@@ -46,6 +47,7 @@ badges/                         Generated WebP club badges
 icons/                          Generated 180×180 PNG Home Screen icons
 scripts/update_data.py          Data pipeline (Python 3 standard library only)
 scripts/serve.py                Local development server
+tests/favorite.html             Favorite club module tests (open in a browser)
 Makefile                        Developer entry points
 .github/workflows/update-data.yml  Scheduled data refresh
 ```
@@ -116,7 +118,7 @@ The UI follows Apple's [Human Interface Guidelines](https://developer.apple.com/
 
 ## Performance
 
-- **Single document**: one HTML document (≈ 47 KB, ≈ 15 KB gzip), no framework, no web fonts, no third-party requests on initial load.
+- **Single document**: one HTML document (≈ 52 KB, ≈ 17 KB gzip), no framework, no web fonts, no third-party requests on initial load.
 - **Preloading**: dataset preloaded in parallel with HTML parsing.
 - **Images**: self-hosted WebP badges, ≈ 3.2 KB average at 96 px. Compared with the TheSportsDB PNG thumbnails: −70 % at list size (315 KB → 96 KB for all 30 clubs), −76 % at large size (907 KB → 219 KB). All `<img>` elements declare intrinsic dimensions and use `loading="lazy"` / `decoding="async"`.
 - **Rendering**: round sections use `content-visibility: auto` with `contain-intrinsic-size`. `backdrop-filter` is limited to a handful of fixed elements. Scroll handling is passive and `requestAnimationFrame`-throttled.
@@ -135,6 +137,8 @@ make standings           # standings, badge tones, badges and icons only (second
 `scripts/serve.py` serves the repository root with `Cache-Control: no-store`, opens the default browser (`--no-open` to disable) and prints a LAN URL for on-device testing. Real-device testing is recommended for glass and motion effects. Headless WebKit snapshots do not render `backdrop-filter` and may not advance CSS transitions.
 
 The page must be served over HTTP; `file://` blocks the dataset request.
+
+**Tests**: with `make serve` running, open <http://localhost:8000/tests/favorite.html>. The page extracts the Favorite club module from `index.html` (between the `<favorite>` comment markers), exercises it through its interface with fake storage, window and icon adapters, and reports `PASS n/n` or the failing cases. No test runner or dependency is required.
 
 ## Continuous data refresh
 

@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Rugby">
 <link rel="apple-touch-icon" id="touchIcon" href="icons/default.png">
-<script>/* Home Screen icon = favorite club badge (iOS reads apple-touch-icon at "Add to Home Screen") */
+<script>/* Home Screen icon = favorite club badge (iOS reads apple-touch-icon at "Add to Home Screen"); "rs.icon" is written by the Favorite club module */
 try { var i = localStorage.getItem("rs.icon"); if (i) document.getElementById("touchIcon").href = i; } catch (e) {}</script>
 <title>Rugby Schedule — Top 14 & Pro D2</title>
 <link rel="preload" href="data.json" as="fetch" type="application/json" crossorigin>
@@ -358,7 +358,7 @@ button.team:active,.side:active,.rankchip:active{opacity:.55}
 <script>
 (() => {
 const API = "https://www.thesportsdb.com/api/v1/json/123";
-const LS = { fav: "rs.fav", view: "rs.view" };
+const LS = { view: "rs.view" };
 const VIEWS = ["team", "top14", "prod2"];
 const TITLES = { team: "My Team", top14: "Top 14", prod2: "Pro D2" };
 const ROUND_NAME = { 125: "Playoffs", 150: "Semi-finals", 160: "Access Match", 200: "Final" };
@@ -369,9 +369,38 @@ const $ = s => document.querySelector(s);
 const app = $("#app"), root = document.documentElement;
 
 let quietUntil = 0; // ignore programmatic scroll jumps when minimizing the tab bar
-const urlTeam = new URLSearchParams(location.search).get("team");
-if (urlTeam && !localStorage.getItem(LS.fav)) localStorage.setItem(LS.fav, urlTeam);
-let D, byId = new Map(), fav = localStorage.getItem(LS.fav), view = localStorage.getItem(LS.view) || (fav ? "team" : "top14");
+/* <favorite> Favorite club module.
+   Owns the favorite club and every mirror of it: storage ("rs.fav"; "rs.icon" for the
+   early <head> icon script), the ?team= start-URL parameter and the apple-touch-icon.
+   Interface: .id · .set(id) · .sync(teams), the club table once data has loaded.
+   Mirrors are restored after history navigation, since Back can return to an entry
+   recorded before the last set() (e.g. dismissing the picker sheet). */
+function createFavorite({ storage, win, iconEl }) {
+  const K = { fav: "rs.fav", icon: "rs.icon" };
+  let teams = null, id = storage.getItem(K.fav);
+  if (!id) { // a Home Screen launch may start with empty storage: seed from the start URL
+    id = new URLSearchParams(win.location.search).get("team");
+    if (id) storage.setItem(K.fav, id);
+  }
+  function mirror() {
+    if (!teams) return; // the icon URL is only known once the club table is loaded
+    const t = id && teams[id];
+    iconEl.href = t?.i || "icons/default.png";
+    if (t?.i) storage.setItem(K.icon, t.i); else storage.removeItem(K.icon);
+    const u = new URL(win.location.href);
+    if (t) u.searchParams.set("team", id); else u.searchParams.delete("team");
+    if (u.href !== win.location.href) win.history.replaceState(win.history.state, "", u);
+  }
+  win.addEventListener("popstate", mirror);
+  return {
+    get id() { return id; },
+    set(next) { id = next; storage.setItem(K.fav, id); mirror(); },
+    sync(t) { teams = t; mirror(); },
+  };
+}
+/* </favorite> */
+const favorite = createFavorite({ storage: localStorage, win: window, iconEl: $("#touchIcon") });
+let D, byId = new Map(), view = localStorage.getItem(LS.view) || (favorite.id ? "team" : "top14");
 if (VIEWS.includes(location.hash.slice(1))) view = location.hash.slice(1);
 
 const loc = undefined; // user's locale
@@ -423,10 +452,10 @@ function matchRow(e, tid) {
   if (s === "up") score = `<div class="score up">${hasTime(e) ? fTime.format(d) : "TBC"}</div>`;
   else if (s === "off") score = `<div class="score up">${esc(e.st)}</div>`;
   else score = `<div class="score${s === "live" ? " live" : ""}">${e.hs ?? 0}–${e.as ?? 0}</div>`;
-  const side = (id, cls, lose) => `<button class="team ${cls}${id === fav ? " me" : ""}${lose ? " lose" : ""}" data-team="${id}" aria-label="${esc(tname(id))}, show standings"><img data-b="${tone(id)}" src="${badge(id)}" alt="" width="30" height="30" loading="lazy" decoding="async"><span lang="fr">${esc(tname(id))}</span></button>`;
+  const side = (id, cls, lose) => `<button class="team ${cls}${id === favorite.id ? " me" : ""}${lose ? " lose" : ""}" data-team="${id}" aria-label="${esc(tname(id))}, show standings"><img data-b="${tone(id)}" src="${badge(id)}" alt="" width="30" height="30" loading="lazy" decoding="async"><span lang="fr">${esc(tname(id))}</span></button>`;
   const status = s === "live" ? `<span class="tag live">Live</span>` : "";
   const extra = tid ? resPill(resultFor(e, tid)) + `<span>${esc(roundLabel(e.r))}</span>` : (s === "done" ? "<span>Full time</span>" : "");
-  return `<div class="row${!tid && (e.h === fav || e.a === fav) ? " fav" : ""}">
+  return `<div class="row${!tid && (e.h === favorite.id || e.a === favorite.id) ? " fav" : ""}">
     <div class="when"><b>${fDay.format(d)}</b>${status}${extra}</div>
     ${side(e.h, "h", aw)}${score}${side(e.a, "a", hw)}</div>`;
 }
@@ -435,7 +464,7 @@ const section = (title, sub, rows, id = "") => `<section class="sec"${id ? ` id=
   <div class="card">${rows}</div></section>`;
 
 function renderTeam() {
-  const t = fav && D.teams[fav];
+  const t = favorite.id && D.teams[favorite.id];
   setTitles(TITLES.team, t ? (D.leagues[t.l]?.name || "") + " · " + seasonLabel() : seasonLabel());
   if (!t) {
     app.innerHTML = `<section class="card empty"><svg class="i" style="width:56px;height:56px;color:var(--accent);margin:0 auto 6px;display:block" aria-hidden="true"><use href="#i-ball"/></svg>
@@ -444,15 +473,15 @@ function renderTeam() {
       <button class="btn-primary press" data-open>Choose Team</button></section>`;
     return;
   }
-  const games = D.events.filter(e => e.h === fav || e.a === fav);
+  const games = D.events.filter(e => e.h === favorite.id || e.a === favorite.id);
   const next = games.find(e => !["done", "off"].includes(state(e)));
   const past = games.filter(e => state(e) === "done");
-  const form = past.slice(-5).map(e => resultFor(e, fav));
+  const form = past.slice(-5).map(e => resultFor(e, favorite.id));
 
   let hero = `<section class="card hero"><div class="hero-top">
-    <img data-b="${tone(fav)}" src="${badge(fav, "small")}" alt="" width="60" height="60" fetchpriority="high">
+    <img data-b="${tone(favorite.id)}" src="${badge(favorite.id, "small")}" alt="" width="60" height="60" fetchpriority="high">
     <div><h2 class="t-title2">${esc(t.n)}</h2>
-      ${(st => st ? `<button class="rankchip" data-team="${fav}">${ordinal(st.rank)} in ${esc(D.leagues[t.l].name)} · ${st.pts} pts ›</button>` : "")(standingOf(fav))}
+      ${(st => st ? `<button class="rankchip" data-team="${favorite.id}">${ordinal(st.rank)} in ${esc(D.leagues[t.l].name)} · ${st.pts} pts ›</button>` : "")(standingOf(favorite.id))}
       ${form.length ? `<div class="form" role="group" aria-label="Last ${form.length} results, oldest first">${form.map(resPill).join("")}</div>` : ""}</div></div>`;
   if (next) {
     const d = when(next), s = state(next);
@@ -463,15 +492,15 @@ function renderTeam() {
         <div class="t-foot l2">${dayLabel(d)}</div></div>
       <button class="side" data-team="${next.a}"><img data-b="${tone(next.a)}" src="${badge(next.a, "small")}" alt="" width="56" height="56">${esc(tname(next.a))}</button></div>
       ${s === "up" && d - Date.now() < CD_WINDOW ? `<div class="cd" id="cd" data-t="${d.getTime()}" role="timer" aria-label="Time until kickoff"></div>` : ""}
-      <div class="meta t-foot l2">${next.v ? `<span>${icon("pin")}${esc(next.v)}</span>` : ""}${next.tv ? `<span>${icon("tv")}${esc(next.tv)}</span>` : ""}<span>${next.h === fav ? icon("home") + "Home" : icon("plane") + "Away"}</span></div></div>`;
+      <div class="meta t-foot l2">${next.v ? `<span>${icon("pin")}${esc(next.v)}</span>` : ""}${next.tv ? `<span>${icon("tv")}${esc(next.tv)}</span>` : ""}<span>${next.h === favorite.id ? icon("home") + "Home" : icon("plane") + "Away"}</span></div></div>`;
   } else hero += `<p class="meta t-sub l2">No upcoming match scheduled.</p>`;
   hero += `</section>`;
 
   const upcoming = games.filter(e => state(e) !== "done");
-  const w = past.filter(e => resultFor(e, fav) === "W").length, l = past.filter(e => resultFor(e, fav) === "L").length;
+  const w = past.filter(e => resultFor(e, favorite.id) === "W").length, l = past.filter(e => resultFor(e, favorite.id) === "L").length;
   app.innerHTML = hero + installHint(t)
-    + (upcoming.length ? section("Upcoming", `${upcoming.length} matches`, upcoming.map(e => matchRow(e, fav)).join("")) : "")
-    + (past.length ? section("Results", `${w}W · ${past.length - w - l}D · ${l}L`, past.slice().reverse().map(e => matchRow(e, fav)).join("")) : "");
+    + (upcoming.length ? section("Upcoming", `${upcoming.length} matches`, upcoming.map(e => matchRow(e, favorite.id)).join("")) : "")
+    + (past.length ? section("Results", `${w}W · ${past.length - w - l}D · ${l}L`, past.slice().reverse().map(e => matchRow(e, favorite.id)).join("")) : "");
   tick(next && state(next) === "up" ? when(next).getTime() : 0);
 }
 
@@ -522,8 +551,8 @@ function render() {
   const idx = VIEWS.indexOf(view);
   document.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-selected", b.dataset.v === view));
   moveLens(idx);
-  const t = fav && D?.teams[fav];
-  $("#favBtn").innerHTML = t ? `<img data-b="${tone(fav)}" src="${badge(fav)}" alt="" width="28" height="28">` : icon("star");
+  const t = favorite.id && D?.teams[favorite.id];
+  $("#favBtn").innerHTML = t ? `<img data-b="${tone(favorite.id)}" src="${badge(favorite.id)}" alt="" width="28" height="28">` : icon("star");
   $("#favBtn").setAttribute("aria-label", t ? `Favorite team: ${t.n}. Change` : "Choose favorite team");
   if (!D) { setTitles(TITLES[view], ""); return; }
   roundObs?.disconnect(); clearInterval(cdTimer); clearTimeout(cdSwitch);
@@ -565,7 +594,7 @@ function renderPicker(q = "") {
   $("#picker").innerHTML = Object.entries(D.leagues).map(([k, lg]) => {
     const teams = Object.entries(D.teams).filter(([, t]) => t.l === k && norm(t.n).includes(q)).sort((a, b) => a[1].n.localeCompare(b[1].n));
     return teams.length ? `<section><div class="sec-h"><h3 class="t-head">${esc(lg.name)}</h3><span class="t-foot l2">${teams.length} teams</span></div><div class="card">${teams.map(([id, t]) =>
-      `<button class="trow" role="radio" aria-checked="${id === fav}" data-id="${id}"><img data-b="${t.tone || ""}" src="${badge(id)}" alt="" width="32" height="32" loading="lazy"><span>${esc(t.n)}</span><span class="check">${icon("check")}</span></button>`).join("")}</div></section>` : "";
+      `<button class="trow" role="radio" aria-checked="${id === favorite.id}" data-id="${id}"><img data-b="${t.tone || ""}" src="${badge(id)}" alt="" width="32" height="32" loading="lazy"><span>${esc(t.n)}</span><span class="check">${icon("check")}</span></button>`).join("")}</div></section>` : "";
   }).join("") || `<p class="empty t-sub l2">No teams match “${esc(q)}”.</p>`;
 }
 /* ---------------- standings sheet ---------------- */
@@ -599,7 +628,7 @@ function renderTable(league, tid) {
         <div><b>${me.d}</b><span class="t-cap l2">Drawn</span></div><div><b>${me.l}</b><span class="t-cap l2">Lost</span></div>
         <div><b>${me.bp}</b><span class="t-cap l2">Bonus</span></div><div><b>${me.pf}</b><span class="t-cap l2">For</span></div>
         <div><b>${me.pa}</b><span class="t-cap l2">Against</span></div><div><b>${diff > 0 ? "+" : ""}${diff}</b><span class="t-cap l2">Diff</span></div></div>
-      ${tid === fav ? "" : `<button class="btn-primary press" data-id="${tid}">Set as My Team</button>`}</section>`;
+      ${tid === favorite.id ? "" : `<button class="btn-primary press" data-id="${tid}">Set as My Team</button>`}</section>`;
   }
   html += `<section><div class="sec-h"><h3 class="t-head">Table</h3><span class="t-foot l2">${rows[0].p ? `After ${Math.max(...rows.map(r => r.p))} rounds` : ""}</span></div>
     <div class="card" role="table" aria-label="${esc(lg.name)} standings">
@@ -676,13 +705,13 @@ function finishClose() {
 document.addEventListener("click", ev => {
   const b = ev.target.closest("button"); if (!b) return;
   if (b.id === "favBtn" || b.hasAttribute("data-open")) openSheet();
-  else if (b.id === "tableBtn") openSheet("table", view === "team" ? (fav && D?.teams[fav] ? { team: fav } : { league: "top14" }) : { league: view, team: D?.teams[fav]?.l === view ? fav : null });
+  else if (b.id === "tableBtn") openSheet("table", view === "team" ? (favorite.id && D?.teams[favorite.id] ? { team: favorite.id } : { league: "top14" }) : { league: view, team: D?.teams[favorite.id]?.l === view ? favorite.id : null });
   else if (b.dataset.team) {
     if (tableLeague) { const y = $("#picker").scrollTop; renderTable(tableLeague, b.dataset.team); $("#picker").scrollTop = y; $("#picker .sum")?.scrollIntoView({ block: "start", behavior: RM.matches ? "instant" : "smooth" }); }
     else openSheet("table", { team: b.dataset.team });
   }
   else if (b.id === "sheetClose") closeSheet();
-  else if (b.dataset.id) { fav = b.dataset.id; localStorage.setItem(LS.fav, fav); syncInstall(); closeSheet(() => { syncInstall(); setView("team", true); }); } // re-sync after Back pops the sheet entry
+  else if (b.dataset.id) { favorite.set(b.dataset.id); closeSheet(() => setView("team", true)); }
   else if (b.hasAttribute("data-dismiss-hint")) { localStorage.setItem("rs.hint", "done"); $("#hint")?.remove(); }
   else if (b.dataset.v) setView(b.dataset.v);
   else if (b.dataset.r) document.getElementById(`r-${view}-${b.dataset.r}`)?.scrollIntoView({ behavior: RM.matches ? "instant" : "smooth", block: "start" });
@@ -712,16 +741,6 @@ addEventListener("scroll", () => {
 /* ---------------- Home Screen install (iOS) ---------------- */
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const STANDALONE = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
-// Keep apple-touch-icon and the URL (?team=) in sync with the favorite: iOS captures both at "Add to Home Screen".
-function syncInstall() {
-  const t = fav && D?.teams[fav];
-  const icon = t?.i || "icons/default.png";
-  $("#touchIcon").href = icon;
-  if (t?.i) localStorage.setItem("rs.icon", t.i); else localStorage.removeItem("rs.icon");
-  const u = new URL(location.href);
-  if (t) u.searchParams.set("team", fav); else u.searchParams.delete("team");
-  if (u.href !== location.href) history.replaceState(history.state, "", u);
-}
 function installHint(t) {
   if (!IOS || STANDALONE || localStorage.getItem("rs.hint") === "done") return "";
   return `<section class="card hint" id="hint" aria-label="Add to Home Screen">${icon("share")}
@@ -731,7 +750,7 @@ function installHint(t) {
 
 function ingest(d) {
   D = d; byId = new Map(D.events.map(e => [e.id, e]));
-  syncInstall();
+  favorite.sync(D.teams);
   $("#upd").textContent = "Updated " + new Date(D.updated * 1000).toLocaleString(loc, { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" });
 }
 

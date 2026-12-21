@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Favorite club module tests</title>
+<style>body{font:14px/1.5 -apple-system,system-ui,sans-serif;margin:2rem}.pass{color:#1e7b34}.fail{color:#d70015}</style>
+</head>
+<body>
+<h1 id="sum">Running…</h1>
+<ol id="out"></ol>
+<script>
+/* Tests the Favorite club module through its interface (.id, .set, .sync) with fake
+   storage, window and icon adapters. The module source is read from ../index.html
+   (between the <favorite> markers), so the shipped code is what gets tested.
+   Run: `make serve`, then open http://localhost:8000/tests/favorite.html */
+const TEAMS = {
+  "1": { n: "Club One", i: "icons/1-aaaa.png" },
+  "2": { n: "Club Two", i: "icons/2-bbbb.png" },
+  "3": { n: "Club Three" }, // no icon generated
+};
+
+function fakes({ url = "https://x.test/app/#team", stored = {} } = {}) {
+  const data = new Map(Object.entries(stored));
+  const storage = { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)), removeItem: k => data.delete(k) };
+  const listeners = [];
+  const win = {
+    location: { get href() { return url; }, get search() { return new URL(url).search; } },
+    history: {
+      state: null,
+      replaceState(state, _, u) { this.state = state; url = new URL(u, url).href; },
+      back(to) { url = to.url; this.state = to.state; listeners.forEach(f => f()); }, // test helper: Back + popstate
+    },
+    addEventListener: (type, f) => type === "popstate" && listeners.push(f),
+  };
+  const iconEl = { href: "icons/default.png" };
+  return { storage, data, win, iconEl, url: () => url };
+}
+
+const cases = {
+  "seeds the favorite from ?team= when storage is empty"(createFavorite) {
+    const f = fakes({ url: "https://x.test/app/?team=2#team" });
+    const fav = createFavorite(f);
+    eq(fav.id, "2"); eq(f.data.get("rs.fav"), "2");
+  },
+  "stored favorite wins over ?team="(createFavorite) {
+    const f = fakes({ url: "https://x.test/app/?team=2", stored: { "rs.fav": "1" } });
+    eq(createFavorite(f).id, "1");
+  },
+  "no favorite: id is null and nothing is mirrored"(createFavorite) {
+    const f = fakes();
+    const fav = createFavorite(f); fav.sync(TEAMS);
+    eq(fav.id, null); eq(f.iconEl.href, "icons/default.png"); eq(f.data.has("rs.icon"), false); eq(f.url(), "https://x.test/app/#team");
+  },
+  "before sync: mirrors are left untouched"(createFavorite) {
+    const f = fakes({ stored: { "rs.fav": "1" } });
+    createFavorite(f);
+    eq(f.iconEl.href, "icons/default.png"); eq(f.url(), "https://x.test/app/#team");
+  },
+  "sync mirrors icon, rs.icon and ?team= (hash kept)"(createFavorite) {
+    const f = fakes({ stored: { "rs.fav": "1" } });
+    createFavorite(f).sync(TEAMS);
+    eq(f.iconEl.href, "icons/1-aaaa.png"); eq(f.data.get("rs.icon"), "icons/1-aaaa.png"); eq(f.url(), "https://x.test/app/?team=1#team");
+  },
+  "set updates id, storage and every mirror"(createFavorite) {
+    const f = fakes({ stored: { "rs.fav": "1" } });
+    const fav = createFavorite(f); fav.sync(TEAMS); fav.set("2");
+    eq(fav.id, "2"); eq(f.data.get("rs.fav"), "2"); eq(f.iconEl.href, "icons/2-bbbb.png"); eq(f.url(), "https://x.test/app/?team=2#team");
+  },
+  "club without icon: default icon, rs.icon cleared, ?team= kept"(createFavorite) {
+    const f = fakes({ stored: { "rs.fav": "1" } });
+    const fav = createFavorite(f); fav.sync(TEAMS); fav.set("3");
+    eq(f.iconEl.href, "icons/default.png"); eq(f.data.has("rs.icon"), false); eq(f.url(), "https://x.test/app/?team=3#team");
+  },
+  "unknown club id: ?team= removed"(createFavorite) {
+    const f = fakes({ url: "https://x.test/app/?team=99#team", stored: { "rs.fav": "99" } });
+    createFavorite(f).sync(TEAMS);
+    eq(f.url(), "https://x.test/app/#team");
+  },
+  "regression: Back after picking from the sheet keeps ?team="(createFavorite) {
+    // the sheet pushes a history entry; picking a club then dismissing the sheet goes Back
+    // to the entry recorded before the pick, which carries the previous ?team=
+    const f = fakes({ stored: { "rs.fav": "1" } });
+    const fav = createFavorite(f); fav.sync(TEAMS);
+    const before = { url: f.url(), state: null };
+    f.win.history.state = { sheet: 1 };
+    fav.set("2");
+    f.win.history.back(before);
+    eq(f.url(), "https://x.test/app/?team=2#team");
+  },
+};
+
+function eq(a, b) { if (a !== b) throw new Error(`expected ${JSON.stringify(b)}, got ${JSON.stringify(a)}`); }
+
+(async () => {
+  let failed = 0;
+  try {
+    const html = await (await fetch("../index.html", { cache: "no-store" })).text();
+    const src = html.match(/\/\* <favorite>[\s\S]*?\/\* <\/favorite> \*\//)?.[0];
+    if (!src) throw new Error("module markers not found in index.html");
+    const createFavorite = new Function(`${src}\nreturn createFavorite;`)();
+    for (const [name, fn] of Object.entries(cases)) {
+      const li = document.createElement("li");
+      try { fn(createFavorite); li.className = "pass"; li.textContent = `✓ ${name}`; }
+      catch (e) { failed++; li.className = "fail"; li.textContent = `✗ ${name}: ${e.message}`; }
+      out.append(li);
+    }
+  } catch (e) { failed = -1; sum.textContent = `Error: ${e.message}`; }
+  const n = Object.keys(cases).length;
+  if (failed >= 0) sum.textContent = failed ? `FAIL ${failed}/${n}` : `PASS ${n}/${n}`;
+  sum.className = failed ? "fail" : "pass";
+  document.documentElement.classList.add(failed ? "tests-fail" : "tests-pass", `failed-${failed}`);
+})();
+</script>
+</body>
+</html>
