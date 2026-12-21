@@ -378,6 +378,14 @@ const loc = undefined; // user's locale
 const fDay = new Intl.DateTimeFormat(loc, { weekday: "short", day: "numeric", month: "short" });
 const fTime = new Intl.DateTimeFormat(loc, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const fLong = new Intl.DateTimeFormat(loc, { weekday: "long", day: "numeric", month: "long" });
+const fRel = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const CD_WINDOW = 48 * 3600e3; // the kickoff countdown is shown only within 48 h of kickoff
+// "Today" / "Tomorrow" by local calendar day, otherwise the long date
+function dayLabel(d) {
+  const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(d) - day(new Date())) / 864e5);
+  return diff === 0 || diff === 1 ? fRel.format(diff, "day").replace(/^./, c => c.toUpperCase()) : fLong.format(d);
+}
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const icon = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const when = e => e._d || (e._d = new Date(/[zZ+]/.test(e.t.slice(10)) ? e.t : e.t + "Z"));
@@ -452,9 +460,9 @@ function renderTeam() {
       <button class="side" data-team="${next.h}"><img data-b="${tone(next.h)}" src="${badge(next.h, "small")}" alt="" width="56" height="56">${esc(tname(next.h))}</button>
       <div class="mid">${s === "live" ? `<span class="tag live">Live</span>` : `<span class="t-foot l2">${esc(roundLabel(next.r))}</span>`}
         <div class="big">${s === "live" ? `${next.hs ?? 0}–${next.as ?? 0}` : hasTime(next) ? fTime.format(d) : "TBC"}</div>
-        <div class="t-foot l2">${fLong.format(d)}</div></div>
+        <div class="t-foot l2">${dayLabel(d)}</div></div>
       <button class="side" data-team="${next.a}"><img data-b="${tone(next.a)}" src="${badge(next.a, "small")}" alt="" width="56" height="56">${esc(tname(next.a))}</button></div>
-      ${s === "up" ? `<div class="cd" id="cd" data-t="${d.getTime()}" role="timer" aria-label="Time until kickoff"></div>` : ""}
+      ${s === "up" && d - Date.now() < CD_WINDOW ? `<div class="cd" id="cd" data-t="${d.getTime()}" role="timer" aria-label="Time until kickoff"></div>` : ""}
       <div class="meta t-foot l2">${next.v ? `<span>${icon("pin")}${esc(next.v)}</span>` : ""}${next.tv ? `<span>${icon("tv")}${esc(next.tv)}</span>` : ""}<span>${next.h === fav ? icon("home") + "Home" : icon("plane") + "Away"}</span></div></div>`;
   } else hero += `<p class="meta t-sub l2">No upcoming match scheduled.</p>`;
   hero += `</section>`;
@@ -464,7 +472,7 @@ function renderTeam() {
   app.innerHTML = hero + installHint(t)
     + (upcoming.length ? section("Upcoming", `${upcoming.length} matches`, upcoming.map(e => matchRow(e, fav)).join("")) : "")
     + (past.length ? section("Results", `${w}W · ${past.length - w - l}D · ${l}L`, past.slice().reverse().map(e => matchRow(e, fav)).join("")) : "");
-  tick();
+  tick(next && state(next) === "up" ? when(next).getTime() : 0);
 }
 
 let roundObs;
@@ -518,7 +526,7 @@ function render() {
   $("#favBtn").innerHTML = t ? `<img data-b="${tone(fav)}" src="${badge(fav)}" alt="" width="28" height="28">` : icon("star");
   $("#favBtn").setAttribute("aria-label", t ? `Favorite team: ${t.n}. Change` : "Choose favorite team");
   if (!D) { setTitles(TITLES[view], ""); return; }
-  roundObs?.disconnect();
+  roundObs?.disconnect(); clearInterval(cdTimer); clearTimeout(cdSwitch);
   quietUntil = performance.now() + 600; root.classList.remove("min");
   window.scrollTo({ top: 0, behavior: "instant" });
   view === "team" ? renderTeam() : renderLeague(view);
@@ -535,13 +543,16 @@ function moveLens(idx) {
 }
 
 /* countdown */
-let cdTimer;
-function tick() {
-  clearInterval(cdTimer);
+let cdTimer, cdSwitch;
+function tick(kickoff) {
+  clearInterval(cdTimer); clearTimeout(cdSwitch);
+  // more than 48 h away: no countdown yet; re-render the card when the 48 h window opens
+  const wait = kickoff ? kickoff - CD_WINDOW - Date.now() : -1;
+  if (wait > 0 && wait < 2 ** 31 - 1) cdSwitch = setTimeout(() => { if (view === "team" && !root.classList.contains("open")) renderTeam(); }, wait + 500);
   const el = $("#cd"); if (!el) return;
   const upd = () => {
     let s = Math.max(0, (+el.dataset.t - Date.now()) / 1000 | 0);
-    const parts = [["days", s / 86400 | 0], ["hrs", (s %= 86400) / 3600 | 0], ["min", (s %= 3600) / 60 | 0], ["sec", s % 60]];
+    const parts = [["days", s / 86400 | 0], ["hrs", (s %= 86400) / 3600 | 0], ["min", (s %= 3600) / 60 | 0], ["sec", s % 60]].filter(([k, v], i) => i || v);
     el.innerHTML = parts.map(([k, v]) => `<div><b>${String(v).padStart(2, "0")}</b><span class="t-cap l2">${k}</span></div>`).join("");
   };
   upd(); cdTimer = setInterval(upd, 1000);

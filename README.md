@@ -6,7 +6,7 @@ Static, frontend-only web application that displays fixtures, results and offici
 
 | View | Description |
 |---|---|
-| **My Team** | Favorite club (persisted in `localStorage`). Shows the next fixture with a kickoff countdown, venue, broadcaster and home/away flag; last five results; current rank and points; upcoming fixtures; results with W/D/L outcome. |
+| **My Team** | Favorite club (persisted in `localStorage`). Shows the next fixture with kickoff time, relative day ("Today", "Tomorrow", otherwise full date), venue, broadcaster and home/away flag; a live countdown is displayed only within 48 h of kickoff (the days unit is omitted below 24 h), and the card re-renders automatically when the 48 h window opens; last five results; current rank and points; upcoming fixtures; results with W/D/L outcome. |
 | **Top 14 / Pro D2** | Full season grouped by round. On load the view scrolls to the current round, defined as the first round with an unfinished match no older than three days. Fixtures involving the favorite club are highlighted. A sticky round picker tracks the round in view (`IntersectionObserver`). |
 | **Standings sheet** | Opened by activating any club (match row, next-fixture block, rank link) or the toolbar list button. Shows a summary card for the selected club (rank, points, P/W/D/L, bonus points, points for/against, difference) and the full league table with zone markers: semi-finals (1–2), playoffs (3–6), access match (n−1), relegation (n). |
 | **Team picker sheet** | Searchable list of all clubs grouped by league. Search is case- and diacritic-insensitive. |
