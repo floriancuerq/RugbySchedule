@@ -246,6 +246,9 @@ button.team:active,.side:active,.rankchip:active{opacity:.55}
 .sum-top img{width:52px;height:52px;object-fit:contain}
 .sum-top .rk{margin-left:auto;text-align:right}
 .sum-top .rk b{display:block;font-size:2rem;font-weight:700;line-height:1}
+.ded{color:var(--loss)}
+.sum-top .rk .ded{display:block;font-weight:600}
+.srow b .ded{font-size:.7em;vertical-align:super;margin-left:1px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:14px}
 .stats div{border-radius:14px;background:var(--fill);padding:10px 4px;text-align:center}
 .stats b{display:block;font-size:1.1rem;font-weight:700}
@@ -601,6 +604,8 @@ function renderPicker(q = "") {
 const ZONE_NAME = { semi: "Semi-finals", po: "Playoffs", acc: "Access match", rel: "Relegation" };
 const ordRules = new Intl.PluralRules("en", { type: "ordinal" });
 const ordinal = n => n + ({ one: "st", two: "nd", few: "rd" }[ordRules.select(n)] || "th");
+// points withheld by the league (sanctions): results imply 4 per win, 2 per draw, plus bonus points
+const deducted = r => Math.max(0, 4 * r.w + 2 * r.d + r.bp - r.pts);
 const standingOf = id => { const l = D.teams[id]?.l; return D.standings?.[l]?.find(r => r.id === id); };
 function zoneOf(rank, n) {
   if (rank <= 2) return "semi";
@@ -622,7 +627,7 @@ function renderTable(league, tid) {
     html += `<section class="card sum" aria-label="${esc(tname(tid))} summary">
       <div class="sum-top"><img data-b="${tone(tid)}" src="${badge(tid, "small")}" alt="" width="52" height="52">
         <div><h3 class="t-title2">${esc(tname(tid))}</h3>${z ? `<span class="zone z-${z}">${ZONE_NAME[z]} spot</span>` : ""}</div>
-        <div class="rk"><b>${ordinal(me.rank)}</b><span class="t-foot l2">${me.pts} pts</span></div></div>
+        <div class="rk"><b>${ordinal(me.rank)}</b><span class="t-foot l2">${me.pts} pts</span>${deducted(me) ? `<span class="t-foot ded">−${deducted(me)} deducted</span>` : ""}</div></div>
       <div class="stats">
         <div><b>${me.p}</b><span class="t-cap l2">Played</span></div><div><b>${me.w}</b><span class="t-cap l2">Won</span></div>
         <div><b>${me.d}</b><span class="t-cap l2">Drawn</span></div><div><b>${me.l}</b><span class="t-cap l2">Lost</span></div>
@@ -638,10 +643,11 @@ function renderTable(league, tid) {
     ${rows.map(r => {
       const z = zoneOf(r.rank, n), diff = r.pf - r.pa, nm = r.id ? tname(r.id) : "—";
       const cut = r.rank > 1 && z !== zoneOf(r.rank - 1, n);
-      return `<button class="srow${r.id === tid ? " sel" : ""}${cut ? " cut" : ""}" role="row" ${r.id ? `data-team="${r.id}"` : "disabled"} aria-label="${ordinal(r.rank)}, ${esc(nm)}, ${r.pts} points${z ? ", " + ZONE_NAME[z] : ""}"${r.id === tid ? ' aria-current="true"' : ""}>
+      return `<button class="srow${r.id === tid ? " sel" : ""}${cut ? " cut" : ""}" role="row" ${r.id ? `data-team="${r.id}"` : "disabled"} aria-label="${ordinal(r.rank)}, ${esc(nm)}, ${r.pts} points${deducted(r) ? `, ${deducted(r)} deducted` : ""}${z ? ", " + ZONE_NAME[z] : ""}"${r.id === tid ? ' aria-current="true"' : ""}>
         <span class="n${z ? " z-" + z : ""}">${r.rank}</span><img data-b="${tone(r.id)}" src="${r.id ? badge(r.id) : BLANK}" alt="" width="26" height="26" loading="lazy"><span class="nm" lang="fr">${esc(nm)}</span>
-        <span>${r.p}</span><span class="wdl">${r.w}</span><span class="wdl">${r.d}</span><span class="wdl">${r.l}</span><span>${diff > 0 ? "+" : ""}${diff}</span><b>${r.pts}</b></button>`;
+        <span>${r.p}</span><span class="wdl">${r.w}</span><span class="wdl">${r.d}</span><span class="wdl">${r.l}</span><span>${diff > 0 ? "+" : ""}${diff}</span><b>${r.pts}${deducted(r) ? `<span class="ded" aria-hidden="true">*</span>` : ""}</b></button>`;
     }).join("")}</div>
+    ${(ded => ded.length ? `<p class="t-cap l2" style="padding:10px 4px 0"><span class="ded">*</span> Points deducted by the LNR: ${ded.map(r => `${esc(tname(r.id))} −${deducted(r)} (${r.pts + deducted(r)} → ${r.pts})`).join(", ")}.</p>` : "")(rows.filter(r => r.id && deducted(r)))}
     <div class="legend t-cap l2">${Object.entries(ZONE_NAME).map(([k, v]) => `<span class="zone z-${k}">${v}</span>`).join("")}</div>
     <p class="t-cap l2" style="padding:10px 4px 0">Official LNR standings${D.standingsUpdated ? " · updated " + new Date(D.standingsUpdated * 1000).toLocaleString(loc, { dateStyle: "medium", timeStyle: "short", hourCycle: "h23" }) : ""}</p></section>`;
   $("#picker").innerHTML = html;
