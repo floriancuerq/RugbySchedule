@@ -2,12 +2,13 @@
 """Build data.json for the Top 14 / Pro D2 schedule site.
 
 Sources:
-    TheSportsDB v1 API (free key)   fixtures, results, venues, broadcasters, badge URLs
-    LNR websites (server-rendered)  official standings (top14.lnr.fr, prod2.lnr.fr)
+    TheSportsDB v1 API (free key)   matches, results, venues, badge URLs
+    LNR websites (server-rendered)  official standings and broadcasters of the current
+                                    round (top14.lnr.fr, prod2.lnr.fr)
 
 Usage:
     python3 scripts/update_data.py [SEASON]          full refresh, e.g. 2026-2027 (~3 min)
-    python3 scripts/update_data.py --standings-only  standings, badge tones, badges and icons only
+    python3 scripts/update_data.py --standings-only  standings, broadcasters, badge tones, badges and icons only
 
 Requirements: Python 3 standard library. Badge encoding requires `cwebp`
 (libwebp); without it, badges are not encoded and the client uses remote PNGs.
@@ -164,6 +165,62 @@ def add_standings(out):
             print(f"  {key} {i + 1:>2} {r['name']:<28} -> {out['teams'][tid]['n'] if tid else '??'}")
         out["standings"][key] = table
     out["standingsUpdated"] = int(time.time())
+
+
+# ---------------------------------------------------------------- broadcasters (LNR)
+# TheSportsDB has no broadcaster data for either league. The LNR calendar page embeds one
+# JSON object per match of a single round (the round the site considers current), including
+# its broadcasters. Values are collected on every run and kept in data.json afterwards.
+LNR_CALENDAR = {"top14": "https://top14.lnr.fr/calendrier-et-resultats", "prod2": "https://prod2.lnr.fr/calendrier-et-resultats"}
+LNR_MATCH = re.compile(r'\{"id":\d+,"week_id":')
+
+
+def parse_lnr_calendar(page):
+    """Return [{home, away, home_slug, away_slug, date: (day, month), tv: [names]}] for the round shown."""
+    dec, out, seen = json.JSONDecoder(), [], set()
+    for m in LNR_MATCH.finditer(page):
+        try:
+            obj, _ = dec.raw_decode(page, m.start())
+            h, a = obj["hosting_club"], obj["visiting_club"]
+            day, month = (int(x) for x in obj["date"].split("/"))
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if obj["id"] in seen:
+            continue
+        seen.add(obj["id"])
+        slug = lambda c: (c.get("url") or "").rstrip("/").rsplit("/", 1)[-1]
+        tv = [re.sub(r"\s*\+", "+", b["name"]).strip() for b in obj.get("broadcasters") or [] if b.get("name")]
+        out.append({"home": h["name"], "away": a["name"], "home_slug": slug(h), "away_slug": slug(a), "date": (day, month), "tv": tv})
+    return out
+
+
+def add_broadcasters(out):
+    """Set events[].tv from the LNR calendar for the round each league page currently shows."""
+    start_year = int(out["season"][:4])
+    for key, url in LNR_CALENDAR.items():
+        try:
+            matches = parse_lnr_calendar(fetch_text(url))
+        except Exception as e:
+            print(f"broadcasters {key}: failed ({e})", file=sys.stderr)
+            continue
+        clubs = {}
+        for m in matches:
+            clubs.setdefault(m["home"], m["home_slug"]); clubs.setdefault(m["away"], m["away_slug"])
+        rows = [{"name": n, "slug": sl} for n, sl in clubs.items()]
+        ids = {rows[i]["name"]: tid for i, tid in match_teams(rows, {t: v for t, v in out["teams"].items() if v["l"] == key}).items()}
+        found = 0
+        for m in matches:
+            h, a = ids.get(m["home"]), ids.get(m["away"])
+            day, month = m["date"]
+            when = date(start_year if month >= 7 else start_year + 1, month, day)
+            cands = [e for e in out["events"] if e["l"] == key and e["h"] == h and e["a"] == a]
+            best = min(cands, key=lambda e: abs((date.fromisoformat(e["t"][:10]) - when).days), default=None)
+            if not (h and a and best) or abs((date.fromisoformat(best["t"][:10]) - when).days) > 3:
+                print(f"  broadcasters {key}: no match for {m['home']} - {m['away']} ({day:02}/{month:02})", file=sys.stderr)
+                continue
+            if m["tv"]:
+                best["tv"] = " · ".join(m["tv"]); found += 1
+        print(f"  {key} broadcasters: {found}/{len(matches)} matches")
 
 
 # ---------------------------------------------------------------- badge tone
@@ -412,6 +469,21 @@ def add_home_icons(out):
     print(f"  icons: {len(keep)} home-screen icons ({made} newly rendered)")
 
 
+def keep_broadcasters(out):
+    """Carry broadcasters collected by earlier runs over to the rebuilt events (same season)."""
+    dest = Path(__file__).resolve().parent.parent / "data.json"
+    try:
+        prev = json.loads(dest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if prev.get("season") != out["season"]:
+        return
+    tv = {e["id"]: e["tv"] for e in prev.get("events", []) if e.get("tv")}
+    for e in out["events"]:
+        if not e["tv"] and e["id"] in tv:
+            e["tv"] = tv[e["id"]]
+
+
 def write(out):
     dest = Path(__file__).resolve().parent.parent / "data.json"
     dest.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -423,10 +495,11 @@ def main():
         dest = Path(__file__).resolve().parent.parent / "data.json"
         out = json.loads(dest.read_text(encoding="utf-8"))
         add_standings(out)
+        add_broadcasters(out)
         add_badge_tones(out)
         add_local_badges(out)
         add_home_icons(out)
-        print(f"wrote {write(out)} — standings, badges, icons")
+        print(f"wrote {write(out)} — standings, broadcasters, badges, icons")
         return
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     season = args[0] if args else current_season()
@@ -450,7 +523,9 @@ def main():
                         t["l"] = key  # league membership from regular season
             time.sleep(DELAY)
     out["events"].sort(key=lambda x: x["t"])
+    keep_broadcasters(out)
     add_standings(out)
+    add_broadcasters(out)
     add_badge_tones(out)
     add_local_badges(out)
     add_home_icons(out)

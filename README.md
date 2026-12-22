@@ -58,14 +58,16 @@ Makefile                        Developer entry points
 
 | Source | Content | Access |
 |---|---|---|
-| [TheSportsDB](https://www.thesportsdb.com) v1 API, free key `123` | Matches, results, venues, broadcasters, team names and badge URLs | `eventsround.php` per league and round. Rounds 1–30, then playoff codes 125 (playoffs), 150 (semi-finals), 160 (access match), 200 (final). |
+| [TheSportsDB](https://www.thesportsdb.com) v1 API, free key `123` | Matches, results, venues, team names and badge URLs | `eventsround.php` per league and round. Rounds 1–30, then playoff codes 125 (playoffs), 150 (semi-finals), 160 (access match), 200 (final). |
 | LNR websites (`top14.lnr.fr/classement`, `prod2.lnr.fr/classement`) | Official standings | Server-rendered HTML table, parsed at build time. |
+| LNR websites (`top14.lnr.fr/calendrier-et-resultats`, `prod2.lnr.fr/calendrier-et-resultats`) | Broadcasters | One embedded JSON object per match (`hosting_club`, `visiting_club`, `date`, `broadcasters`), for the single round the page currently shows. TheSportsDB carries no broadcaster data for either league. |
 | TheSportsDB badge CDN | Team badges | Original PNG (512 px), re-encoded locally to WebP. |
 
 Processing steps:
 
 - **Rate limiting**: the free TheSportsDB key is limited to about 30 requests per minute per IP. Requests are spaced by 3 s. On HTTP 429 the pipeline honors the `Retry-After` header. Up to six attempts are made per request.
 - **Team matching**: LNR team names differ from TheSportsDB names (e.g. `LOU Rugby` → `Lyon OU`, `RC Toulon` → `RC Toulonnais`). Names and LNR URL slugs are normalized (NFD, diacritics removed, stop words such as `rugby`, `stade`, `rc` dropped). Pairs are scored by longest common token prefix (minimum 4 characters) and assigned greedily by descending score within each league. Unmatched rows are reported on stderr.
+- **Broadcasters**: each LNR calendar page exposes only the round the site considers current; neither round URLs nor query parameters select another round. Teams are mapped with the same matching as the standings, using the team names and URL slugs present on the page. A match is then assigned to the event with the same league, home and away team whose kickoff date is within ±3 days of the LNR date. Broadcaster names are normalized (`Canal +` → `Canal+`) and joined with ` · `. Because only one round per league is visible per run, values collected by earlier runs are carried over to rebuilt events of the same season (`keep_broadcasters`); the twice-daily CI schedule therefore accumulates broadcasters round by round.
 - **Badge tone detection**: each badge is decoded by a minimal standard-library PNG decoder (8-bit, non-interlaced). Badges whose visible pixels are more than 90 % near-white (relative luminance > 0.85) are flagged `w`; more than 90 % near-black (< 0.15) are flagged `k`. The client inverts these in the color scheme where they would otherwise be invisible.
 - **Home Screen icons**: each original badge is decoded, area-averaged in premultiplied alpha to 72 % of the icon edge (130 px) and centered on an opaque 180 × 180 background. The background is white, or `#1c1c1e` for all-white badges. The result is encoded as RGB PNG with the standard library (`zlib`) and written to `icons/<teamId>-<hash>.png`. `icons/default.png` (rugby ball, 4 × 4 supersampled) is used before a favorite is set. Icons are regenerated only when the badge URL hash changes.
 - **Badge encoding**: each badge is encoded with `cwebp -q 80 -alpha_q 90 -m 6` at 96 px (list rows, ≤ 32 CSS px at 3×) and 192 px (summary and next-match blocks, ≤ 60 CSS px at 3×). File names embed the first 8 hex characters of the SHA-1 of the source URL, so files are content-addressed and safe to cache indefinitely. Stale files are deleted. If `cwebp` is unavailable, the step is skipped and the client falls back to the remote PNG.
@@ -94,7 +96,8 @@ Processing steps:
     "h": "<teamId>", "a": "<teamId>", // home, away
     "hs": null, "as": null,           // scores, null until played
     "st": "NS",                       // TheSportsDB status (NS, 1H, HT, 2H, FT, …)
-    "v": "Stade Ernest-Wallon", "tv": ""
+    "v": "Stade Ernest-Wallon",       // venue
+    "tv": "Canal+ · Canal+ Live"      // broadcasters (LNR), "" when unknown
   }],
   "standings": {
     "top14": [{ "id": "<teamId>", "rank": 1, "pts": 42, "p": 12, "w": 9, "d": 0, "l": 3, "bp": 6, "pf": 458, "pa": 307 }]
@@ -129,9 +132,9 @@ Requirements: Python ≥ 3.9. Optional: `cwebp` for badge encoding (`brew instal
 
 ```sh
 make serve               # dev server on http://localhost:8000 (PORT=3000 to override)
-make data                # full refresh: matches, results, standings, badges (~3 min)
+make data                # full refresh: matches, results, standings, broadcasters, badges (~3 min)
 make data SEASON=2026-2027
-make standings           # standings, badge tones, badges and icons only (seconds; ~20 s on first icon render)
+make standings           # standings, broadcasters, badge tones, badges and icons only (seconds; ~20 s on first icon render)
 ```
 
 `scripts/serve.py` serves the repository root with `Cache-Control: no-store`, opens the default browser (`--no-open` to disable) and prints a LAN URL for on-device testing. Real-device testing is recommended for glass and motion effects. Headless WebKit snapshots do not render `backdrop-filter` and may not advance CSS transitions.
@@ -155,6 +158,7 @@ The repository root is the deployable artifact. All asset paths are relative, so
 - **Kickoff times**: TheSportsDB timestamps carry no offset and are interpreted as UTC.
 - **Standings zones**: zone boundaries assume the current competition format (2 direct semi-finalists, 4 playoff places, one access-match place, one relegation place).
 - **Playoff matches**: these appear only once TheSportsDB publishes them.
+- **Broadcasters**: available only for rounds that were the current round on the LNR calendar page during a pipeline run. The page switches rounds on the LNR schedule, which can be only a few days before kickoff, so the broadcaster of the next match may be missing until then.
 
 ## Credits
 
