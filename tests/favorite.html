@@ -3,21 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
-<title>Favorite club module tests</title>
+<title>Favorite team module tests</title>
 <style>body{font:14px/1.5 -apple-system,system-ui,sans-serif;margin:2rem}.pass{color:#1e7b34}.fail{color:#d70015}</style>
 </head>
 <body>
 <h1 id="sum">Running…</h1>
 <ol id="out"></ol>
 <script>
-/* Tests the Favorite club module through its interface (.id, .set, .sync) with fake
+/* Tests the Favorite team module through its interface (.id, .set, .sync) with fake
    storage, window and icon adapters. The module source is read from ../index.html
    (between the <favorite> markers), so the shipped code is what gets tested.
    Run: `make serve`, then open http://localhost:8000/tests/favorite.html */
 const TEAMS = {
-  "1": { n: "Club One", i: "icons/1-aaaa.png" },
-  "2": { n: "Club Two", i: "icons/2-bbbb.png" },
-  "3": { n: "Club Three" }, // no icon generated
+  "1": { n: "Team One", i: "icons/1-aaaa.png" },
+  "2": { n: "Team Two", i: "icons/2-bbbb.png" },
+  "3": { n: "Team Three" }, // no icon generated
 };
 
 function fakes({ url = "https://x.test/app/#team", stored = {} } = {}) {
@@ -67,18 +67,18 @@ const cases = {
     const fav = createFavorite(f); fav.sync(TEAMS); fav.set("2");
     eq(fav.id, "2"); eq(f.data.get("rs.fav"), "2"); eq(f.iconEl.href, "icons/2-bbbb.png"); eq(f.url(), "https://x.test/app/?team=2#team");
   },
-  "club without icon: default icon, rs.icon cleared, ?team= kept"(createFavorite) {
+  "team without icon: default icon, rs.icon cleared, ?team= kept"(createFavorite) {
     const f = fakes({ stored: { "rs.fav": "1" } });
     const fav = createFavorite(f); fav.sync(TEAMS); fav.set("3");
     eq(f.iconEl.href, "icons/default.png"); eq(f.data.has("rs.icon"), false); eq(f.url(), "https://x.test/app/?team=3#team");
   },
-  "unknown club id: ?team= removed"(createFavorite) {
+  "unknown team id: ?team= removed"(createFavorite) {
     const f = fakes({ url: "https://x.test/app/?team=99#team", stored: { "rs.fav": "99" } });
     createFavorite(f).sync(TEAMS);
     eq(f.url(), "https://x.test/app/#team");
   },
   "regression: Back after picking from the sheet keeps ?team="(createFavorite) {
-    // the sheet pushes a history entry; picking a club then dismissing the sheet goes Back
+    // the sheet pushes a history entry; picking a team then dismissing the sheet goes Back
     // to the entry recorded before the pick, which carries the previous ?team=
     const f = fakes({ stored: { "rs.fav": "1" } });
     const fav = createFavorite(f); fav.sync(TEAMS);

@@ -1,24 +1,24 @@
 # Rugby Schedule — Top 14 & Pro D2
 
-Static, frontend-only web application that displays fixtures, results and official standings for the French Top 14 and Pro D2 championships. There is no build step and no runtime dependency: one HTML document with inlined CSS and JavaScript, one JSON dataset and a set of pre-encoded WebP images.
+Static, frontend-only web application that displays matches, results and official standings for the French Top 14 and Pro D2 championships. There is no build step and no runtime dependency: one HTML document with inlined CSS and JavaScript, one JSON dataset and a set of pre-encoded WebP images.
 
 ## Features
 
 | View | Description |
 |---|---|
-| **My Team** | Favorite club (persisted in `localStorage`). Shows the next fixture with kickoff time, relative day ("Today", "Tomorrow", otherwise full date), venue, broadcaster and home/away flag; a live countdown is displayed only within 48 h of kickoff (the days unit is omitted below 24 h), and the card re-renders automatically when the 48 h window opens; last five results; current rank and points; upcoming fixtures; results with W/D/L outcome. |
-| **Top 14 / Pro D2** | Full season grouped by round. On load the view scrolls to the current round, defined as the first round with an unfinished match no older than three days. Fixtures involving the favorite club are highlighted. A sticky round picker tracks the round in view (`IntersectionObserver`). |
-| **Standings sheet** | Opened by activating any club (match row, next-fixture block, rank link) or the toolbar list button. Shows a summary card for the selected club (rank, points, P/W/D/L, bonus points, points for/against, difference) and the full league table with zone markers: semi-finals (1–2), playoffs (3–6), access match (n−1), relegation (n). |
-| **Team picker sheet** | Searchable list of all clubs grouped by league. Search is case- and diacritic-insensitive. |
+| **My Team** | Favorite team (persisted in `localStorage`). Shows the next match with kickoff time, relative day ("Today", "Tomorrow", otherwise full date), venue, broadcaster and home/away flag; a live countdown is displayed only within 48 h of kickoff (the days unit is omitted below 24 h), and the card re-renders automatically when the 48 h window opens; last five results; current rank and points; upcoming matches; results with W/D/L outcome. |
+| **Top 14 / Pro D2** | Full season grouped by round. On load the view scrolls to the current round, defined as the first round with an unfinished match no older than three days. Matches involving the favorite team are highlighted. A sticky round picker tracks the round in view (`IntersectionObserver`). |
+| **Standings sheet** | Opened by activating any team (match row, next-match block, rank link) or the toolbar list button. Shows a summary card for the selected team (rank, points, P/W/D/L, bonus points, points for/against, difference) and the full league table with zone markers: semi-finals (1–2), playoffs (3–6), access match (n−1), relegation (n). |
+| **Team picker sheet** | Searchable list of all teams grouped by league. Search is case- and diacritic-insensitive. |
 
 ### Home Screen installation (iOS)
 
-The application can be installed with Safari's **Share → Add to Home Screen**. It then runs standalone (`apple-mobile-web-app-capable`, translucent status bar, safe-area insets). The Home Screen icon is the favorite club's badge:
+The application can be installed with Safari's **Share → Add to Home Screen**. It then runs standalone (`apple-mobile-web-app-capable`, translucent status bar, safe-area insets). The Home Screen icon is the favorite team's badge:
 
 - **Icon selection**: `<link rel="apple-touch-icon" id="touchIcon">` defaults to `icons/default.png`. An inline `<head>` script replaces it with the stored favorite icon (`localStorage["rs.icon"]`) before any other script runs. The application updates it again whenever the favorite changes.
-- **Capture timing**: iOS reads the touch icon and the current URL once, at installation. A web page cannot update an installed icon. Changing the club afterwards requires removing and re-adding the app; the team picker shows this notice when running standalone.
+- **Capture timing**: iOS reads the touch icon and the current URL once, at installation. A web page cannot update an installed icon. Changing the team afterwards requires removing and re-adding the app; the team picker shows this notice when running standalone.
 - **Start URL**: Home Screen web apps may start with storage separate from Safari's. The favorite is therefore mirrored in the URL (`?team=<teamId>`), which iOS uses as the start URL. On launch, the parameter seeds the favorite only when storage holds none.
-- **Ownership**: the Favorite club module (`createFavorite` in `index.html`) owns the favorite and all of its mirrors: `localStorage["rs.fav"]`, `localStorage["rs.icon"]`, `?team=` and the touch icon. Its interface is `.id`, `.set(id)` and `.sync(teams)`. Mirrors are re-applied on `popstate`, because dismissing a sheet with Back restores a history entry recorded before the selection.
+- **Ownership**: the Favorite team module (`createFavorite` in `index.html`) owns the favorite and all of its mirrors: `localStorage["rs.fav"]`, `localStorage["rs.icon"]`, `?team=` and the touch icon. Its interface is `.id`, `.set(id)` and `.sync(teams)`. Mirrors are re-applied on `popstate`, because dismissing a sheet with Back restores a history entry recorded before the selection.
 - **Install hint**: a dismissible hint card is shown in My Team on iOS Safari when not running standalone.
 
 Navigation state is reflected in the URL hash (`#team`, `#top14`, `#prod2`). Open sheets own a history entry, so the browser Back action dismisses them.
@@ -43,11 +43,11 @@ index.html ──fetch──▶ data.json ──references──▶ badges/<team
 ```
 index.html                      Application (markup, styles, script)
 data.json                       Generated dataset (do not edit by hand)
-badges/                         Generated WebP club badges
+badges/                         Generated WebP team badges
 icons/                          Generated 180×180 PNG Home Screen icons
 scripts/update_data.py          Data pipeline (Python 3 standard library only)
 scripts/serve.py                Local development server
-tests/favorite.html             Favorite club module tests (open in a browser)
+tests/favorite.html             Favorite team module tests (open in a browser)
 Makefile                        Developer entry points
 .github/workflows/update-data.yml  Scheduled data refresh
 ```
@@ -58,17 +58,17 @@ Makefile                        Developer entry points
 
 | Source | Content | Access |
 |---|---|---|
-| [TheSportsDB](https://www.thesportsdb.com) v1 API, free key `123` | Fixtures, results, venues, broadcasters, club names and badge URLs | `eventsround.php` per league and round. Rounds 1–30, then playoff codes 125 (playoffs), 150 (semi-finals), 160 (access match), 200 (final). |
+| [TheSportsDB](https://www.thesportsdb.com) v1 API, free key `123` | Matches, results, venues, broadcasters, team names and badge URLs | `eventsround.php` per league and round. Rounds 1–30, then playoff codes 125 (playoffs), 150 (semi-finals), 160 (access match), 200 (final). |
 | LNR websites (`top14.lnr.fr/classement`, `prod2.lnr.fr/classement`) | Official standings | Server-rendered HTML table, parsed at build time. |
-| TheSportsDB badge CDN | Club badges | Original PNG (512 px), re-encoded locally to WebP. |
+| TheSportsDB badge CDN | Team badges | Original PNG (512 px), re-encoded locally to WebP. |
 
 Processing steps:
 
 - **Rate limiting**: the free TheSportsDB key is limited to about 30 requests per minute per IP. Requests are spaced by 3 s. On HTTP 429 the pipeline honors the `Retry-After` header. Up to six attempts are made per request.
-- **Team matching**: LNR club names differ from TheSportsDB names (e.g. `LOU Rugby` → `Lyon OU`, `RC Toulon` → `RC Toulonnais`). Names and LNR URL slugs are normalized (NFD, diacritics removed, stop words such as `rugby`, `stade`, `rc` dropped). Pairs are scored by longest common token prefix (minimum 4 characters) and assigned greedily by descending score within each league. Unmatched rows are reported on stderr.
+- **Team matching**: LNR team names differ from TheSportsDB names (e.g. `LOU Rugby` → `Lyon OU`, `RC Toulon` → `RC Toulonnais`). Names and LNR URL slugs are normalized (NFD, diacritics removed, stop words such as `rugby`, `stade`, `rc` dropped). Pairs are scored by longest common token prefix (minimum 4 characters) and assigned greedily by descending score within each league. Unmatched rows are reported on stderr.
 - **Badge tone detection**: each badge is decoded by a minimal standard-library PNG decoder (8-bit, non-interlaced). Badges whose visible pixels are more than 90 % near-white (relative luminance > 0.85) are flagged `w`; more than 90 % near-black (< 0.15) are flagged `k`. The client inverts these in the color scheme where they would otherwise be invisible.
 - **Home Screen icons**: each original badge is decoded, area-averaged in premultiplied alpha to 72 % of the icon edge (130 px) and centered on an opaque 180 × 180 background. The background is white, or `#1c1c1e` for all-white badges. The result is encoded as RGB PNG with the standard library (`zlib`) and written to `icons/<teamId>-<hash>.png`. `icons/default.png` (rugby ball, 4 × 4 supersampled) is used before a favorite is set. Icons are regenerated only when the badge URL hash changes.
-- **Badge encoding**: each badge is encoded with `cwebp -q 80 -alpha_q 90 -m 6` at 96 px (list rows, ≤ 32 CSS px at 3×) and 192 px (summary and next-fixture blocks, ≤ 60 CSS px at 3×). File names embed the first 8 hex characters of the SHA-1 of the source URL, so files are content-addressed and safe to cache indefinitely. Stale files are deleted. If `cwebp` is unavailable, the step is skipped and the client falls back to the remote PNG.
+- **Badge encoding**: each badge is encoded with `cwebp -q 80 -alpha_q 90 -m 6` at 96 px (list rows, ≤ 32 CSS px at 3×) and 192 px (summary and next-match blocks, ≤ 60 CSS px at 3×). File names embed the first 8 hex characters of the SHA-1 of the source URL, so files are content-addressed and safe to cache indefinitely. Stale files are deleted. If `cwebp` is unavailable, the step is skipped and the client falls back to the remote PNG.
 
 ### `data.json` schema
 
@@ -120,7 +120,7 @@ The UI follows Apple's [Human Interface Guidelines](https://developer.apple.com/
 
 - **Single document**: one HTML document (≈ 52 KB, ≈ 17 KB gzip), no framework, no web fonts, no third-party requests on initial load.
 - **Preloading**: dataset preloaded in parallel with HTML parsing.
-- **Images**: self-hosted WebP badges, ≈ 3.2 KB average at 96 px. Compared with the TheSportsDB PNG thumbnails: −70 % at list size (315 KB → 96 KB for all 30 clubs), −76 % at large size (907 KB → 219 KB). All `<img>` elements declare intrinsic dimensions and use `loading="lazy"` / `decoding="async"`.
+- **Images**: self-hosted WebP badges, ≈ 3.2 KB average at 96 px. Compared with the TheSportsDB PNG thumbnails: −70 % at list size (315 KB → 96 KB for all 30 teams), −76 % at large size (907 KB → 219 KB). All `<img>` elements declare intrinsic dimensions and use `loading="lazy"` / `decoding="async"`.
 - **Rendering**: round sections use `content-visibility: auto` with `contain-intrinsic-size`. `backdrop-filter` is limited to a handful of fixed elements. Scroll handling is passive and `requestAnimationFrame`-throttled.
 
 ## Development
@@ -129,7 +129,7 @@ Requirements: Python ≥ 3.9. Optional: `cwebp` for badge encoding (`brew instal
 
 ```sh
 make serve               # dev server on http://localhost:8000 (PORT=3000 to override)
-make data                # full refresh: fixtures, results, standings, badges (~3 min)
+make data                # full refresh: matches, results, standings, badges (~3 min)
 make data SEASON=2026-2027
 make standings           # standings, badge tones, badges and icons only (seconds; ~20 s on first icon render)
 ```
@@ -138,7 +138,7 @@ make standings           # standings, badge tones, badges and icons only (second
 
 The page must be served over HTTP; `file://` blocks the dataset request.
 
-**Tests**: with `make serve` running, open <http://localhost:8000/tests/favorite.html>. The page extracts the Favorite club module from `index.html` (between the `<favorite>` comment markers), exercises it through its interface with fake storage, window and icon adapters, and reports `PASS n/n` or the failing cases. No test runner or dependency is required.
+**Tests**: with `make serve` running, open <http://localhost:8000/tests/favorite.html>. The page extracts the Favorite team module from `index.html` (between the `<favorite>` comment markers), exercises it through its interface with fake storage, window and icon adapters, and reports `PASS n/n` or the failing cases. No test runner or dependency is required.
 
 ## Continuous data refresh
 
@@ -154,8 +154,8 @@ The repository root is the deployable artifact. All asset paths are relative, so
 - **Badge images**: they cannot be analyzed client-side either, because the badge CDN does not send CORS headers. Tone detection therefore runs at build time.
 - **Kickoff times**: TheSportsDB timestamps carry no offset and are interpreted as UTC.
 - **Standings zones**: zone boundaries assume the current competition format (2 direct semi-finalists, 4 playoff places, one access-match place, one relegation place).
-- **Playoff fixtures**: these appear only once TheSportsDB publishes them.
+- **Playoff matches**: these appear only once TheSportsDB publishes them.
 
 ## Credits
 
-Fixtures and results: [TheSportsDB](https://www.thesportsdb.com). Standings: [Ligue Nationale de Rugby](https://www.lnr.fr). Club names and badges are the property of their respective owners.
+Matches and results: [TheSportsDB](https://www.thesportsdb.com). Standings: [Ligue Nationale de Rugby](https://www.lnr.fr). Team names and badges are the property of their respective owners.

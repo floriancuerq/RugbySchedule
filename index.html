@@ -10,7 +10,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Rugby">
 <link rel="apple-touch-icon" id="touchIcon" href="icons/default.png">
-<script>/* Home Screen icon = favorite club badge (iOS reads apple-touch-icon at "Add to Home Screen"); "rs.icon" is written by the Favorite club module */
+<script>/* Home Screen icon = favorite team badge (iOS reads apple-touch-icon at "Add to Home Screen"); "rs.icon" is written by the Favorite team module */
 try { var i = localStorage.getItem("rs.icon"); if (i) document.getElementById("touchIcon").href = i; } catch (e) {}</script>
 <title>Rugby Schedule — Top 14 & Pro D2</title>
 <link rel="preload" href="data.json" as="fetch" type="application/json" crossorigin>
@@ -81,7 +81,7 @@ body{min-height:100dvh;overflow-x:hidden;-webkit-font-smoothing:antialiased;font
 button,input{font:inherit;color:inherit}
 button{background:none;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 img{display:block}
-/* club badges that are all-white / all-black (flagged at build time) get a variant that reads on the current background */
+/* team badges that are all-white / all-black (flagged at build time) get a variant that reads on the current background */
 img[data-b=w]{filter:brightness(0) opacity(.82)}
 @media (prefers-color-scheme:dark){img[data-b=w]{filter:none}img[data-b=k]{filter:invert(1)}}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
@@ -280,7 +280,7 @@ button.team:active,.side:active,.rankchip:active{opacity:.55}
   .team img{width:26px;height:26px}
   .score{min-width:3.8rem}
 }
-/* very narrow phones (320–360px): tighter row, 3 lines for long club names instead of truncating */
+/* very narrow phones (320–360px): tighter row, 3 lines for long team names instead of truncating */
 @media (max-width:360px){
   .row{padding-left:12px;padding-right:12px;column-gap:6px}
   .team{gap:6px}
@@ -369,10 +369,10 @@ const $ = s => document.querySelector(s);
 const app = $("#app"), root = document.documentElement;
 
 let quietUntil = 0; // ignore programmatic scroll jumps when minimizing the tab bar
-/* <favorite> Favorite club module.
-   Owns the favorite club and every mirror of it: storage ("rs.fav"; "rs.icon" for the
+/* <favorite> Favorite team module.
+   Owns the favorite team and every mirror of it: storage ("rs.fav"; "rs.icon" for the
    early <head> icon script), the ?team= start-URL parameter and the apple-touch-icon.
-   Interface: .id · .set(id) · .sync(teams), the club table once data has loaded.
+   Interface: .id · .set(id) · .sync(teams), the team table once data has loaded.
    Mirrors are restored after history navigation, since Back can return to an entry
    recorded before the last set() (e.g. dismissing the picker sheet). */
 function createFavorite({ storage, win, iconEl }) {
@@ -383,7 +383,7 @@ function createFavorite({ storage, win, iconEl }) {
     if (id) storage.setItem(K.fav, id);
   }
   function mirror() {
-    if (!teams) return; // the icon URL is only known once the club table is loaded
+    if (!teams) return; // the icon URL is only known once the team table is loaded
     const t = id && teams[id];
     iconEl.href = t?.i || "icons/default.png";
     if (t?.i) storage.setItem(K.icon, t.i); else storage.removeItem(K.icon);
@@ -469,13 +469,13 @@ function renderTeam() {
   if (!t) {
     app.innerHTML = `<section class="card empty"><svg class="i" style="width:56px;height:56px;color:var(--accent);margin:0 auto 6px;display:block" aria-hidden="true"><use href="#i-ball"/></svg>
       <h2 class="t-title2">Pick Your Team</h2>
-      <p class="t-sub l2">Choose a Top 14 or Pro D2 club to see its next match, recent form and full season schedule.</p>
+      <p class="t-sub l2">Choose a Top 14 or Pro D2 team to see its next match, recent form and full season schedule.</p>
       <button class="btn-primary press" data-open>Choose Team</button></section>`;
     return;
   }
-  const games = D.events.filter(e => e.h === favorite.id || e.a === favorite.id);
-  const next = games.find(e => !["done", "off"].includes(state(e)));
-  const past = games.filter(e => state(e) === "done");
+  const matches = D.events.filter(e => e.h === favorite.id || e.a === favorite.id);
+  const next = matches.find(e => !["done", "off"].includes(state(e)));
+  const past = matches.filter(e => state(e) === "done");
   const form = past.slice(-5).map(e => resultFor(e, favorite.id));
 
   let hero = `<section class="card hero"><div class="hero-top">
@@ -496,7 +496,7 @@ function renderTeam() {
   } else hero += `<p class="meta t-sub l2">No upcoming match scheduled.</p>`;
   hero += `</section>`;
 
-  const upcoming = games.filter(e => state(e) !== "done");
+  const upcoming = matches.filter(e => state(e) !== "done");
   const w = past.filter(e => resultFor(e, favorite.id) === "W").length, l = past.filter(e => resultFor(e, favorite.id) === "L").length;
   app.innerHTML = hero + installHint(t)
     + (upcoming.length ? section("Upcoming", `${upcoming.length} matches`, upcoming.map(e => matchRow(e, favorite.id)).join("")) : "")
@@ -513,7 +513,7 @@ function renderLeague(key) {
   const order = [...rounds.keys()].sort((a, b) => a - b);
   const now = Date.now();
   const cur = order.find(r => rounds.get(r).some(e => state(e) !== "done" && when(e) > now - 3 * 864e5)) ?? order.at(-1);
-  if (!order.length) { app.innerHTML = `<section class="card empty"><p class="t-sub l2">No fixtures have been published for this season yet.</p></section>`; return; }
+  if (!order.length) { app.innerHTML = `<section class="card empty"><p class="t-sub l2">No matches have been published for this season yet.</p></section>`; return; }
   const chips = `<nav class="glass rounds" aria-label="Rounds"><div class="scroll" id="chips">${order.map(r =>
     `<button class="chip press${r === cur ? " now" : ""}" data-r="${r}" aria-label="${esc(roundLabel(r))}${r === cur ? ", current" : ""}">${r > 30 ? esc(ROUND_NAME[r] || r) : r}</button>`).join("")}</div></nav>`;
   const secs = order.map(r => {
@@ -664,7 +664,7 @@ function openSheet(mode = "pick", arg) {
     tableLeague = null;
     $("#sheetTitle").textContent = "Choose Your Team";
     renderPicker(); $("#search").value = ""; $("#picker").scrollTop = 0;
-    if (STANDALONE) $("#picker").insertAdjacentHTML("afterbegin", `<p class="t-foot l2" style="padding:12px 4px 0;line-height:1.45">The Home Screen icon was set when the app was added. To show a different club's badge, choose the club, then remove the app and add it again from Safari.</p>`);
+    if (STANDALONE) $("#picker").insertAdjacentHTML("afterbegin", `<p class="t-foot l2" style="padding:12px 4px 0;line-height:1.45">The Home Screen icon was set when the app was added. To show a different team's badge, choose the team, then remove the app and add it again from Safari.</p>`);
   }
   if (was) return;
   history.pushState({ sheet: 1 }, ""); // so Back closes the sheet instead of leaving the site
