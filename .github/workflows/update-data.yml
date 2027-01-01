@@ -23,5 +23,8 @@ jobs:
           git add -A data.json badges icons
           if ! git diff --cached --quiet; then
             git commit -m "Update schedule data"
+            # update-results.yml may have pushed during this run. This full dataset wins;
+            # a result it lacks is added again by the next update-results.yml run.
+            git pull --rebase -X theirs origin main
             git push
           fi

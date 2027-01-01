@@ -1,0 +1,27 @@
+name: Update results after matches
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"   # every 15 min, off the hour, when GitHub is less loaded
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: update-results
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: scripts   # plus the files at the root, including data.json
+      - name: Add missing scores and standings   # exits at once when nothing is missing
+        run: python3 scripts/update_results.py
+      - name: Commit if changed
+        run: |
+          git diff --quiet -- data.json && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update results" data.json
+          git push || echo "::warning::main moved during this run; the next run retries"

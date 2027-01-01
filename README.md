@@ -46,10 +46,12 @@ data.json                       Generated dataset (do not edit by hand)
 badges/                         Generated WebP team badges
 icons/                          Generated 180×180 PNG Home Screen icons
 scripts/update_data.py          Data pipeline (Python 3 standard library only)
+scripts/update_results.py       Final scores and standings of recent matches
 scripts/serve.py                Local development server
 tests/favorite.html             Favorite team module tests (open in a browser)
 Makefile                        Developer entry points
 .github/workflows/update-data.yml  Scheduled data refresh
+.github/workflows/update-results.yml  Results refresh after matches
 ```
 
 ## Data pipeline
@@ -147,13 +149,15 @@ The page must be served over HTTP; `file://` blocks the dataset request.
 
 `.github/workflows/update-data.yml` runs the full pipeline at 06:00 and 23:00 UTC and on manual dispatch, then commits `data.json`, `badges/` and `icons/` if they changed. The workflow requires **Settings → Actions → General → Workflow permissions: Read and write**.
 
+`.github/workflows/update-results.yml` runs `scripts/update_results.py` every 15 minutes. The script compares `data.json` with the clock and exits without a network request unless a match that kicked off between 95 min and 3 days ago lacks its final score, or a league table counts fewer matches than its teams have finished. Otherwise it reads the final scores from the LNR calendar (TheSportsDB for a round the calendar no longer shows) and the standings from LNR, and commits only if `data.json` changed. GitHub can start scheduled workflows several hours late or skip them; because the check relies on missing data rather than on time slots, a late run still catches up. `make check` lists what is currently missing.
+
 ## Deployment
 
 The repository root is the deployable artifact. All asset paths are relative, so it can be served from a sub-path such as GitHub Pages project sites (`https://<user>.github.io/RugbySchedule/`), Netlify or Cloudflare Pages. Badge files are content-addressed and may be served with a long-lived `Cache-Control: immutable`. `index.html` and `data.json` should be revalidated.
 
 ## Limitations
 
-- **Standings timing**: standings are refreshed only by the pipeline (twice daily in CI), not live. LNR pages do not send CORS headers and cannot be read client-side.
+- **Standings timing**: standings are refreshed only by the pipeline (twice daily and after matches in CI), not live. Updates depend on when GitHub starts the job and when LNR publishes the new table. LNR pages do not send CORS headers and cannot be read client-side.
 - **Badge images**: they cannot be analyzed client-side either, because the badge CDN does not send CORS headers. Tone detection therefore runs at build time.
 - **Kickoff times**: TheSportsDB timestamps carry no offset and are interpreted as UTC.
 - **Standings zones**: zone boundaries assume the current competition format (2 direct semi-finalists, 4 playoff places, one access-match place, one relegation place).

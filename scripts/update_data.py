@@ -176,7 +176,8 @@ LNR_MATCH = re.compile(r'\{"id":\d+,"week_id":')
 
 
 def parse_lnr_calendar(page):
-    """Return [{home, away, home_slug, away_slug, date: (day, month), tv: [names]}] for the round shown."""
+    """Return [{home, away, home_slug, away_slug, date: (day, month), tv: [names],
+    status: "not-started" | "live" | "finished", score: [home, away]}] for the round shown."""
     dec, out, seen = json.JSONDecoder(), [], set()
     for m in LNR_MATCH.finditer(page):
         try:
@@ -190,36 +191,43 @@ def parse_lnr_calendar(page):
         seen.add(obj["id"])
         slug = lambda c: (c.get("url") or "").rstrip("/").rsplit("/", 1)[-1]
         tv = [re.sub(r"\s*\+", "+", b["name"]).strip() for b in obj.get("broadcasters") or [] if b.get("name")]
-        out.append({"home": h["name"], "away": a["name"], "home_slug": slug(h), "away_slug": slug(a), "date": (day, month), "tv": tv})
+        out.append({"home": h["name"], "away": a["name"], "home_slug": slug(h), "away_slug": slug(a), "date": (day, month), "tv": tv,
+                    "status": obj.get("status"), "score": obj.get("score")})
     return out
+
+
+def match_events(out, key, matches):
+    """Yield (LNR match, event or None) for the parsed calendar of one league."""
+    start_year = int(out["season"][:4])
+    clubs = {}
+    for m in matches:
+        clubs.setdefault(m["home"], m["home_slug"]); clubs.setdefault(m["away"], m["away_slug"])
+    rows = [{"name": n, "slug": sl} for n, sl in clubs.items()]
+    ids = {rows[i]["name"]: tid for i, tid in match_teams(rows, {t: v for t, v in out["teams"].items() if v["l"] == key}).items()}
+    for m in matches:
+        h, a = ids.get(m["home"]), ids.get(m["away"])
+        day, month = m["date"]
+        when = date(start_year if month >= 7 else start_year + 1, month, day)
+        cands = [e for e in out["events"] if e["l"] == key and e["h"] == h and e["a"] == a]
+        best = min(cands, key=lambda e: abs((date.fromisoformat(e["t"][:10]) - when).days), default=None)
+        if not (h and a and best) or abs((date.fromisoformat(best["t"][:10]) - when).days) > 3:
+            print(f"  calendar {key}: no match for {m['home']} - {m['away']} ({day:02}/{month:02})", file=sys.stderr)
+            best = None
+        yield m, best
 
 
 def add_broadcasters(out):
     """Set events[].tv from the LNR calendar for the round each league page currently shows."""
-    start_year = int(out["season"][:4])
     for key, url in LNR_CALENDAR.items():
         try:
             matches = parse_lnr_calendar(fetch_text(url))
         except Exception as e:
             print(f"broadcasters {key}: failed ({e})", file=sys.stderr)
             continue
-        clubs = {}
-        for m in matches:
-            clubs.setdefault(m["home"], m["home_slug"]); clubs.setdefault(m["away"], m["away_slug"])
-        rows = [{"name": n, "slug": sl} for n, sl in clubs.items()]
-        ids = {rows[i]["name"]: tid for i, tid in match_teams(rows, {t: v for t, v in out["teams"].items() if v["l"] == key}).items()}
         found = 0
-        for m in matches:
-            h, a = ids.get(m["home"]), ids.get(m["away"])
-            day, month = m["date"]
-            when = date(start_year if month >= 7 else start_year + 1, month, day)
-            cands = [e for e in out["events"] if e["l"] == key and e["h"] == h and e["a"] == a]
-            best = min(cands, key=lambda e: abs((date.fromisoformat(e["t"][:10]) - when).days), default=None)
-            if not (h and a and best) or abs((date.fromisoformat(best["t"][:10]) - when).days) > 3:
-                print(f"  broadcasters {key}: no match for {m['home']} - {m['away']} ({day:02}/{month:02})", file=sys.stderr)
-                continue
-            if m["tv"]:
-                best["tv"] = " · ".join(m["tv"]); found += 1
+        for m, e in match_events(out, key, matches):
+            if e and m["tv"]:
+                e["tv"] = " · ".join(m["tv"]); found += 1
         print(f"  {key} broadcasters: {found}/{len(matches)} matches")
 
 
